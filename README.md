@@ -1,0 +1,88 @@
+<p align="center">
+  <img src="docs/SetDatum.svg" width="64" alt="">&nbsp;&nbsp;&nbsp;<img src="docs/Report.svg" width="64" alt="">
+</p>
+
+<h1 align="center">Revit Coordinates Kit</h1>
+
+<p align="center">
+  A small, free Revit add-in for one annoying problem: linking by shared coordinates and getting<br>
+  <i>"The host model and the link do not share the same coordinate system. Default center-to-center positioning will be used."</i>
+</p>
+
+<p align="center">
+  Revit 2022 · 2023 · 2024 · 2025 · 2026 &nbsp;|&nbsp; MIT licence &nbsp;|&nbsp; <a href="../../releases">Download</a>
+</p>
+
+---
+
+## What it adds
+
+Two buttons on the **Manage** tab, next to *Project Location*:
+
+| | Button | What it does |
+|---|---|---|
+| <img src="docs/Report.svg" width="32"> | **Coordinates Report** | Read-only. Shows this model's coordinate system, latitude/longitude, survey point, project base point and named locations, and for **every Revit link**: is it compatible, is it placed by shared coordinates or `<Not Shared>`, and how far it sits from where its shared coordinates say it should be. Tells you in plain words why linking works or doesn't. |
+| <img src="docs/SetDatum.svg" width="32"> | **Set Datum** | Gives a model a map coordinate system (e.g. `UTM84-37N`) or changes the one it has. Pick a WGS 84 / UTM zone (latitude/longitude are calculated from the model's own shared coordinates) or copy the exact definition from a linked or open model. Checks afterwards that nothing moved, and rolls everything back if it did. |
+
+## Why the dialog appears
+
+From a lot of testing on detached copies, two separate things have to match when you link *Auto - By Shared Coordinates*:
+
+1. **The coordinate system and the site latitude/longitude.**
+   In my testing a model with *no* coordinate system but Revit's default latitude/longitude counts as different from one that is set properly. The API's `SiteLocation.IsCompatibleWith()` checks exactly this, and **Coordinates Report** shows it for every link.
+
+2. **A shared-coordinates relationship between the files.**
+   As far as I can tell it isn't readable through the API. It is created only by **Acquire** or **Publish Coordinates**, and `Document.ResetSharedCoordinates()` removes it (Autodesk's API docs: *"The shared relationship with all the linked models will be eliminated"*). The only visible sign is the link instance name: `location <Site name>` instead of `location <Not Shared>`.
+
+So a model can have the right coordinate system and still give the dialog, and vice versa. The report tells you which one you are dealing with.
+
+> **Don't click "Align"** in that dialog unless you really mean to overwrite the host model's geolocation.
+
+## Safety
+
+* **Set Datum never resets shared coordinates.** It only uses Revit's own `SetGeoCoordinateSystem`. If Revit refuses the change, nothing happens.
+* Before a change it records every named location, the survey point, the project base point and all levels; afterwards it compares them and **rolls the whole change back** if anything differs.
+* It warns when the shared coordinates don't look like UTM metres (the classic "model sits at 0,0" case) or when the chosen zone is far from the model's current latitude/longitude.
+* In workshared models it borrows the coordinate elements first and stops if someone else owns them.
+* One undo step. Nothing is saved or synced for you.
+* **Coordinates Report changes nothing.**
+
+Still: try it on a detached copy first.
+
+## Install
+
+1. Download the latest `RevitCoordinatesKit-x.y.z.zip` from [Releases](../../releases).
+2. Unzip it, close Revit, double-click **`install.cmd`**.
+   It installs for every supported Revit version it finds. No admin rights needed; files go to `%AppData%\RevitCoordinatesKit`.
+3. Start Revit and choose **Always Load**.
+
+To remove it: `uninstall.cmd`.
+
+## Build from source
+
+Needs Visual Studio 2022 (or the .NET 8 SDK or newer). Revit's API DLLs come from the [Nice3point.Revit.Api](https://github.com/Nice3point/RevitApi) NuGet packages, so Revit doesn't have to be installed to build.
+
+```powershell
+.\build.ps1                 # all versions 2022-2026 + installer zip in .\dist
+.\build.ps1 -Versions 2022  # one version
+```
+
+Opening the solution in Visual Studio builds for Revit 2022 by default. Revit 2022-2024 builds target .NET Framework 4.8, Revit 2025+ target .NET 8.
+
+| File | |
+|---|---|
+| `App.cs` | Ribbon buttons, moved onto the Manage tab (falls back to its own tab if that fails) |
+| `SetDatum.cs` | Set Datum command and window |
+| `Report.cs` | Coordinates Report command and window |
+| `Geo.cs` | Snapshot / verify, worksharing, UTM maths |
+| `Ui.cs` | Shared WPF styling and icons |
+
+## Status and honesty
+
+Built with a lot of AI help and tested hard, mostly on **Revit 2022** with real project models (detached copies). The 2023-2026 builds use the same code but have had less testing; please report anything odd.
+
+The behaviour described above comes from testing, not from Autodesk documentation, except where quoted. If you know better or find a case where it breaks, please [open an issue](../../issues). Pull requests are welcome.
+
+## Licence
+
+[MIT](LICENSE): free to use, change and share. No warranty.

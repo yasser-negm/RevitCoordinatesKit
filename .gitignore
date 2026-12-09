@@ -1,0 +1,27 @@
+# Build output
+bin/
+obj/
+dist/
+*.user
+.vs/
+*.suo
+packages/
+TestResults/
+
+# Never publish models, drawings or project data
+*.rvt
+*.rfa
+*.rte
+*.rft
+*.0*.rvt
+*.dwg
+*.dxf
+*.nwc
+*.nwd
+*.nwf
+*.ifc
+*.xlsx
+*.xls
+*.csv
+backup/
+*_backup/

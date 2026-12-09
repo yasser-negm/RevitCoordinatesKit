@@ -57,7 +57,8 @@
       <_SetupName>RevitCoordinatesKit-Setup-$(Version).exe</_SetupName>
     </PropertyGroup>
     <RemoveDir Directories="$(_Stage)" />
-    <Copy SourceFiles="$(TargetPath)" DestinationFiles="$(DistDir)$(_SetupName);$(_Stage)$(_SetupName)" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFiles="$(DistDir)$(_SetupName)" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFiles="$(_Stage)$(_SetupName)" />
     <Copy SourceFiles="$(MSBuildThisFileDirectory)..\..\installer\README.txt;$(MSBuildThisFileDirectory)..\..\LICENSE" DestinationFolder="$(_Stage)" />
     <ZipDirectory SourceDirectory="$(_Stage)" DestinationFile="$(DistDir)RevitCoordinatesKit-$(Version).zip" Overwrite="true" />
     <Message Importance="high" Text="Setup: $(DistDir)$(_SetupName)" />

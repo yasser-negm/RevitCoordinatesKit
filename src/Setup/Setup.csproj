@@ -35,7 +35,7 @@
   <!-- 1. Build the add-in for every Revit version and embed each DLL -->
   <Target Name="BuildAddinForAllRevitVersions" BeforeTargets="BeforeBuild">
     <ItemGroup>
-      <_RevitVersion Include="$(RevitVersions.Replace(',', ';'))" />
+      <_RevitVersion Include="$(RevitVersions.Split(','))" />
     </ItemGroup>
     <Message Importance="high" Text="Building the add-in for Revit @(_RevitVersion, ', ')" />
     <!-- Restore per version: each version has its own obj folder and .NET target -->

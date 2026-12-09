@@ -53,10 +53,11 @@ Still: try it on a detached copy first.
 
 1. Download the latest `RevitCoordinatesKit-x.y.z.zip` from [Releases](../../releases).
 2. Unzip it, close Revit, double-click **`install.cmd`**.
-   It installs for every supported Revit version it finds. No admin rights needed; files go to `%AppData%\RevitCoordinatesKit`.
+   A small window lists Revit 2022-2026: the versions found on your PC are ticked. Click **Install** (or **Remove**).
+   No admin rights needed; files go to `%AppData%\RevitCoordinatesKit`.
 3. Start Revit and choose **Always Load**.
 
-To remove it: `uninstall.cmd`.
+To remove it: `install.cmd` > **Remove**, or `uninstall.cmd` for all versions.
 
 ## Build from source
 

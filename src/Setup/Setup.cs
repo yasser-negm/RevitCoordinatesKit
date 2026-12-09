@@ -83,7 +83,8 @@ namespace RevitCoordinatesKitSetup
             Dictionary<string, string> d = new Dictionary<string, string>();
             foreach (string n in Asm.GetManifestResourceNames())
             {
-                Match m = Regex.Match(n, @"^payload/(\d{4})[\\/]RevitCoordinatesKit\.dll$", RegexOptions.IgnoreCase);
+                // e.g. RevitCoordinatesKitSetup.payload._2024.RevitCoordinatesKit.dll
+                Match m = Regex.Match(n, @"payload[./\\]_?(\d{4})[./\\]RevitCoordinatesKit\.dll$", RegexOptions.IgnoreCase);
                 if (m.Success) d[m.Groups[1].Value] = n;
             }
             return d;

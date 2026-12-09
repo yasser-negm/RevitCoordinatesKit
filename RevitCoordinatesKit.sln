@@ -14,9 +14,7 @@ Global
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
 		{529726C1-270B-434C-A72E-D74BA0ED2B93}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{529726C1-270B-434C-A72E-D74BA0ED2B93}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{529726C1-270B-434C-A72E-D74BA0ED2B93}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{529726C1-270B-434C-A72E-D74BA0ED2B93}.Release|Any CPU.Build.0 = Release|Any CPU
 		{8D56C70F-B200-44E1-8C7A-A47C824BDCFD}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{8D56C70F-B200-44E1-8C7A-A47C824BDCFD}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{8D56C70F-B200-44E1-8C7A-A47C824BDCFD}.Release|Any CPU.ActiveCfg = Release|Any CPU

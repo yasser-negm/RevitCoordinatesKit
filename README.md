@@ -71,7 +71,7 @@ Needs Visual Studio 2022 (or the .NET 8 SDK or newer). Revit's API DLLs come fro
 .\build.ps1 -Versions 2022  # one version
 ```
 
-Opening the solution in Visual Studio builds for Revit 2022 by default. Revit 2022-2024 builds target .NET Framework 4.8, Revit 2025+ target .NET 8.
+Or open `RevitCoordinatesKit.sln` in Visual Studio, pick **Release** and **Build Solution**: it does the same. Building the Setup project builds the add-in for every Revit version and embeds them; in Release it also puts the Setup and a zip in `dist\`. Revit 2022-2024 builds target .NET Framework 4.8, Revit 2025+ target .NET 8.
 
 | File | |
 |---|---|

@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- One-file installer: the add-in DLLs for each Revit version are embedded (build.ps1 puts them in payload\<year>\). -->
+  <!-- One-file installer. Building this project (Visual Studio "Build Solution" or build.ps1) also builds the add-in
+       for every Revit version, embeds the DLLs, and in Release puts the Setup and a zip in ..\..\dist. -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net48</TargetFramework>
@@ -18,13 +19,48 @@
     <OutputPath>bin\$(Configuration)\</OutputPath>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+
+    <!-- Revit versions to include. From the command line: -p:RevitVersions=2022,2025 -->
+    <RevitVersions Condition="'$(RevitVersions)' == ''">2022,2023,2024,2025,2026</RevitVersions>
+    <AddinProject>$(MSBuildThisFileDirectory)..\RevitCoordinatesKit\RevitCoordinatesKit.csproj</AddinProject>
+    <DistDir>$(MSBuildThisFileDirectory)..\..\dist\</DistDir>
   </PropertyGroup>
 
   <ItemGroup>
     <Compile Include="*.cs" />
     <EmbeddedResource Include="Setup.png" LogicalName="Setup.png" />
-    <EmbeddedResource Include="payload\**\*.dll" LogicalName="payload/%(RecursiveDir)%(Filename)%(Extension)" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
   </ItemGroup>
+
+  <!-- 1. Build the add-in for every Revit version and embed each DLL -->
+  <Target Name="BuildAddinForAllRevitVersions" BeforeTargets="BeforeBuild">
+    <ItemGroup>
+      <_RevitVersion Include="$(RevitVersions.Replace(',', ';'))" />
+    </ItemGroup>
+    <Message Importance="high" Text="Building the add-in for Revit @(_RevitVersion, ', ')" />
+    <!-- Restore per version: each version has its own obj folder and .NET target -->
+    <MSBuild Projects="$(AddinProject)" Targets="Restore"
+             Properties="RevitVersion=%(_RevitVersion.Identity);Configuration=$(Configuration);MSBuildRestoreSessionId=$([System.Guid]::NewGuid())" />
+    <MSBuild Projects="$(AddinProject)" Targets="Build"
+             Properties="RevitVersion=%(_RevitVersion.Identity);Configuration=$(Configuration)" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)..\RevitCoordinatesKit\bin\$(Configuration)\%(_RevitVersion.Identity)\RevitCoordinatesKit.dll"
+          DestinationFolder="$(MSBuildThisFileDirectory)payload\%(_RevitVersion.Identity)\" SkipUnchangedFiles="true" />
+    <ItemGroup>
+      <EmbeddedResource Include="@(_RevitVersion->'payload\%(Identity)\RevitCoordinatesKit.dll')" />
+    </ItemGroup>
+  </Target>
+
+  <!-- 2. Release only: put the Setup and a zip (Setup + README + LICENSE) in dist\ -->
+  <Target Name="PackageDist" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
+    <PropertyGroup>
+      <_Stage>$(DistDir)RevitCoordinatesKit-$(Version)\</_Stage>
+      <_SetupName>RevitCoordinatesKit-Setup-$(Version).exe</_SetupName>
+    </PropertyGroup>
+    <RemoveDir Directories="$(_Stage)" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFiles="$(DistDir)$(_SetupName);$(_Stage)$(_SetupName)" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)..\..\installer\README.txt;$(MSBuildThisFileDirectory)..\..\LICENSE" DestinationFolder="$(_Stage)" />
+    <ZipDirectory SourceDirectory="$(_Stage)" DestinationFile="$(DistDir)RevitCoordinatesKit-$(Version).zip" Overwrite="true" />
+    <Message Importance="high" Text="Setup: $(DistDir)$(_SetupName)" />
+  </Target>
 
 </Project>

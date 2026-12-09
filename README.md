@@ -51,20 +51,23 @@ Still: try it on a detached copy first.
 
 ## Install
 
-1. Download the latest `RevitCoordinatesKit-x.y.z.zip` from [Releases](../../releases).
-2. Unzip it, close Revit, double-click **`install.cmd`**.
-   A small window lists Revit 2022-2026: the versions found on your PC are ticked. Click **Install** (or **Remove**).
+1. Download **`RevitCoordinatesKit-Setup-x.y.z.exe`** from [Releases](../../releases).
+2. Close Revit and run it. The Revit versions found on your PC are ticked; click **Install**.
    No admin rights needed; files go to `%AppData%\RevitCoordinatesKit`.
 3. Start Revit and choose **Always Load**.
 
-To remove it: `install.cmd` > **Remove**, or `uninstall.cmd` for all versions.
+To remove it, run the Setup again and click **Remove**.
+
+> The Setup isn't code-signed (a certificate costs money for a free tool), so Windows may show *"Windows protected your PC"*. Click **More info > Run anyway**, or build it yourself from this source.
+
+IT / scripted installs: `RevitCoordinatesKit-Setup.exe /install [2024 2025 ...]` or `/uninstall`.
 
 ## Build from source
 
 Needs Visual Studio 2022 (or the .NET 8 SDK or newer). Revit's API DLLs come from the [Nice3point.Revit.Api](https://github.com/Nice3point/RevitApi) NuGet packages, so Revit doesn't have to be installed to build.
 
 ```powershell
-.\build.ps1                 # all versions 2022-2026 + installer zip in .\dist
+.\build.ps1                 # all versions 2022-2026 + Setup.exe in .\dist
 .\build.ps1 -Versions 2022  # one version
 ```
 
@@ -77,6 +80,7 @@ Opening the solution in Visual Studio builds for Revit 2022 by default. Revit 20
 | `Report.cs` | Coordinates Report command and window |
 | `Geo.cs` | Snapshot / verify, worksharing, UTM maths |
 | `Ui.cs` | Shared WPF styling and icons |
+| `src/Setup/Setup.cs` | The installer: one exe with the add-in for every Revit version embedded |
 
 ## Status and honesty
 

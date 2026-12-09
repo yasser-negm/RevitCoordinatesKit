@@ -25,3 +25,4 @@ TestResults/
 *.csv
 backup/
 *_backup/
+src/Setup/payload/

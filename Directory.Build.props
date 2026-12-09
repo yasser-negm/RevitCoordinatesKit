@@ -5,4 +5,10 @@
     <!-- Separate obj folder per Revit version, so 2022 (.NET Framework) and 2025 (.NET 8) builds don't collide -->
     <BaseIntermediateOutputPath>obj\$(RevitVersion)\</BaseIntermediateOutputPath>
   </PropertyGroup>
+  <!-- Version and author, shared by the add-in and the installer -->
+  <PropertyGroup>
+    <Version>1.0.0</Version>
+    <Authors>Yasser Negm</Authors>
+    <Copyright>Copyright (c) 2026 Yasser Negm. MIT licence.</Copyright>
+  </PropertyGroup>
 </Project>

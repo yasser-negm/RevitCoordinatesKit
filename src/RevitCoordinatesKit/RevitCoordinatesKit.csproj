@@ -14,10 +14,7 @@
 
     <AssemblyName>RevitCoordinatesKit</AssemblyName>
     <RootNamespace>RevitCoordinatesKit</RootNamespace>
-    <Version>1.0.0</Version>
-    <Authors>Yasser Negm</Authors>
     <Product>Revit Coordinates Kit</Product>
-    <Copyright>Copyright (c) 2026 Yasser Negm. MIT licence.</Copyright>
 
     <OutputPath>bin\$(Configuration)\$(RevitVersion)\</OutputPath>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>

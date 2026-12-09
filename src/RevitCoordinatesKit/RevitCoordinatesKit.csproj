@@ -22,7 +22,13 @@
     <OutputPath>bin\$(Configuration)\$(RevitVersion)\</OutputPath>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <DefineConstants>$(DefineConstants);REVIT$(RevitVersion)</DefineConstants>
+    <!-- Only compile the source files in this folder, never generated files under obj\ (one obj folder per Revit version) -->
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="*.cs" />
+  </ItemGroup>
 
   <ItemGroup>
     <!-- Revit's own DLLs: compile against them, never copy them (Revit loads its own) -->

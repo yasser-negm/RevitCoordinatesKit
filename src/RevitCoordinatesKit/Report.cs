@@ -131,26 +131,41 @@ namespace RevitCoordinatesKit
             k.Compatible = doc.SiteLocation.IsCompatibleWith(ls);
 
             // Where the link is vs where shared coordinates put it.
-            // Host side: the named site the link is placed on, else the active one.
-            ProjectLocation hostLoc = null;
+            // The site in "location <site>" is a named location of the linked model, placed on the host's active
+            // location. The host's location of the same name and the link's active location are tried too, and the
+            // closest match counts, so a site that exists in both models (or only in one) is handled either way.
+            List<ProjectLocation> hostLocs = new List<ProjectLocation> { doc.ActiveProjectLocation };
+            List<ProjectLocation> linkLocs = new List<ProjectLocation>();
             if (sharedSite != null)
-                hostLoc = doc.ProjectLocations.Cast<ProjectLocation>().FirstOrDefault(l => l.Name == sharedSite);
-            if (hostLoc == null) hostLoc = doc.ActiveProjectLocation;
-            try
             {
-                Transform hostToShared = hostLoc.GetTotalTransform().Inverse;
-                Transform linkToShared = ld.ActiveProjectLocation.GetTotalTransform().Inverse;
-                Transform inst = li.GetTotalTransform();
-                double max = 0;
-                foreach (XYZ p in new[] { XYZ.Zero, new XYZ(328, 0, 0), new XYZ(0, 328, 0), new XYZ(0, 0, 33) })
-                {
-                    XYZ a = hostToShared.OfPoint(inst.OfPoint(p));
-                    XYZ b = linkToShared.OfPoint(p);
-                    max = Math.Max(max, a.DistanceTo(b));
-                }
-                k.DeviationFt = max;
+                ProjectLocation l = NamedLocation(ld, sharedSite);
+                if (l != null) linkLocs.Add(l);
+                ProjectLocation h = NamedLocation(doc, sharedSite);
+                if (h != null && !h.Id.Equals(doc.ActiveProjectLocation.Id)) hostLocs.Add(h);
             }
-            catch (Exception) { k.DeviationFt = -1; }
+            if (!linkLocs.Any(l => l.Id.Equals(ld.ActiveProjectLocation.Id))) linkLocs.Add(ld.ActiveProjectLocation);
+
+            double best = -1;
+            Transform inst = li.GetTotalTransform();
+            foreach (ProjectLocation hl in hostLocs)
+                foreach (ProjectLocation ll in linkLocs)
+                {
+                    try
+                    {
+                        Transform hostToShared = hl.GetTotalTransform().Inverse;
+                        Transform linkToShared = ll.GetTotalTransform().Inverse;
+                        double max = 0;
+                        foreach (XYZ p in new[] { XYZ.Zero, new XYZ(328, 0, 0), new XYZ(0, 328, 0), new XYZ(0, 0, 33) })
+                        {
+                            XYZ a = hostToShared.OfPoint(inst.OfPoint(p));
+                            XYZ b = linkToShared.OfPoint(p);
+                            max = Math.Max(max, a.DistanceTo(b));
+                        }
+                        if (best < 0 || max < best) best = max;
+                    }
+                    catch (Exception) { }
+                }
+            k.DeviationFt = best;
 
             bool aligned = k.DeviationFt >= 0 && k.DeviationFt <= MovedTolFt;
             string dev = k.DeviationFt < 0 ? "unknown" : Geo.Distance(k.DeviationFt);
@@ -170,19 +185,26 @@ namespace RevitCoordinatesKit
             else if (sharedSite != null)
             {
                 k.State = LinkState.Moved;
-                k.Verdict = "Placed on site \"" + sharedSite + "\" but " + dev + " away from where the shared coordinates put it. " +
-                            "It may have been moved after placing, or one of the models' coordinates changed.";
+                k.Verdict = "Same coordinate system and placed on site \"" + sharedSite + "\", but it sits " + dev +
+                            " from where the shared coordinates put it. It may have been moved or pinned off after placing, " +
+                            "or one of the models' shared coordinates changed since.";
             }
             else
             {
                 k.State = LinkState.NotShared;
                 k.Verdict = (aligned
                                 ? "Same coordinate system and it sits exactly where the shared coordinates say, "
-                                : "Same coordinate system, but it was placed another way (e.g. center-to-center), " + dev + " from its shared position, ") +
-                            "and there is no shared-coordinates relationship (<Not Shared>). Linking again by shared coordinates can still " +
-                            "show the dialog until Acquire or Publish Coordinates is done with this model.";
+                                : "Same coordinate system, " + dev + " from its shared position, ") +
+                            "but the link name shows <Not Shared>. In testing, linking such a pair by shared coordinates still gave the " +
+                            "dialog until Acquire or Publish Coordinates was done between the two models.";
             }
             return k;
+        }
+
+        static ProjectLocation NamedLocation(Document d, string name)
+        {
+            return d.ProjectLocations.Cast<ProjectLocation>()
+                    .FirstOrDefault(l => string.Equals(l.Name, name, StringComparison.OrdinalIgnoreCase));
         }
 
         public string ToText()
@@ -290,9 +312,9 @@ namespace RevitCoordinatesKit
             // ---- Body ----
             WC.StackPanel body = new WC.StackPanel();
             body.Children.Add(Summary());
+            body.Children.Add(LinksCard());
             body.Children.Add(ModelCard());
             body.Children.Add(LocationsCard());
-            body.Children.Add(LinksCard());
             body.Children.Add(Explainer());
             WC.ScrollViewer sv = new WC.ScrollViewer
             {
@@ -372,12 +394,75 @@ namespace RevitCoordinatesKit
             return Ui.Card("NAMED LOCATIONS (" + report.Locations.Count + ")", p);
         }
 
+        // Which links the list shows. Unloaded links are hidden by default, because big federated models
+        // often have many of them and they carry no coordinate information.
+        enum LinkFilter { Loaded, Problems, NotLoaded, All }
+
+        static bool Shows(LinkFilter f, LinkInfo k)
+        {
+            switch (f)
+            {
+                case LinkFilter.Loaded: return k.Loaded;
+                case LinkFilter.Problems: return k.State == LinkState.Dialog || k.State == LinkState.NotShared || k.State == LinkState.Moved;
+                case LinkFilter.NotLoaded: return !k.Loaded;
+                default: return true;
+            }
+        }
+
         SW.UIElement LinksCard()
         {
-            WC.StackPanel p = new WC.StackPanel();
-            if (report.Links.Count == 0) p.Children.Add(Ui.Muted("None."));
-            foreach (LinkInfo k in report.Links)
+            WC.StackPanel outer = new WC.StackPanel();
+            WC.StackPanel list = new WC.StackPanel();
+
+            if (report.Links.Count == 0)
             {
+                outer.Children.Add(Ui.Muted("None."));
+                return Ui.Card("REVIT LINKS (0)", outer);
+            }
+
+            WC.WrapPanel filters = new WC.WrapPanel { Margin = new SW.Thickness(0, 0, 0, 10) };
+            LinkFilter start = report.Links.Any(k => k.Loaded) ? LinkFilter.Loaded : LinkFilter.All;
+            foreach (LinkFilter f in new[] { LinkFilter.Loaded, LinkFilter.Problems, LinkFilter.NotLoaded, LinkFilter.All })
+            {
+                int n = report.Links.Count(k => Shows(f, k));
+                string label = f == LinkFilter.Loaded ? "Loaded" : f == LinkFilter.Problems ? "Problems" : f == LinkFilter.NotLoaded ? "Not loaded" : "All";
+                WC.RadioButton rb = new WC.RadioButton
+                {
+                    Content = label + " (" + n + ")", GroupName = "linkFilter", IsChecked = f == start,
+                    Margin = new SW.Thickness(0, 0, 18, 4), VerticalContentAlignment = SW.VerticalAlignment.Center
+                };
+                LinkFilter mine = f;
+                rb.Checked += delegate { FillLinks(list, mine); };
+                filters.Children.Add(rb);
+            }
+            outer.Children.Add(filters);
+            outer.Children.Add(list);
+            FillLinks(list, start);
+            return Ui.Card("REVIT LINKS (" + report.Links.Count + ")", outer);
+        }
+
+        void FillLinks(WC.StackPanel p, LinkFilter filter)
+        {
+            p.Children.Clear();
+            List<LinkInfo> shown = report.Links.Where(k => Shows(filter, k)).ToList();
+            if (shown.Count == 0) p.Children.Add(Ui.Muted("No links in this group."));
+            foreach (LinkInfo k in shown)
+            {
+                if (!k.Loaded)
+                {
+                    // One compact line per unloaded link instead of a full card
+                    WC.DockPanel row = new WC.DockPanel { Margin = new SW.Thickness(0, 0, 0, 6) };
+                    WM.Brush gbg, gfg;
+                    StateColours(k.State, out gbg, out gfg);
+                    WC.Border b = Ui.Badge(CoordinatesReport.StateText(k.State), gbg, gfg);
+                    b.Margin = new SW.Thickness(10, 0, 0, 0);
+                    WC.DockPanel.SetDock(b, WC.Dock.Right);
+                    row.Children.Add(b);
+                    row.Children.Add(new WC.TextBlock { Text = k.Name, TextWrapping = SW.TextWrapping.Wrap, VerticalAlignment = SW.VerticalAlignment.Center });
+                    p.Children.Add(row);
+                    continue;
+                }
+
                 WC.Border item = new WC.Border
                 {
                     Background = WM.Brushes.White, BorderBrush = Ui.LineBrush, BorderThickness = new SW.Thickness(1),
@@ -396,24 +481,20 @@ namespace RevitCoordinatesKit
                 top.Children.Add(new WC.TextBlock { Text = k.Name, FontWeight = SW.FontWeights.SemiBold, TextWrapping = SW.TextWrapping.Wrap });
                 s.Children.Add(top);
 
-                if (k.Loaded)
-                {
-                    WC.Grid g = Ui.FormGrid(170);
-                    g.Margin = new SW.Thickness(0, 8, 0, 0);
-                    Ui.AddRow(g, "Placement", new WC.TextBlock { Text = k.Placement, TextWrapping = SW.TextWrapping.Wrap });
-                    Ui.AddRow(g, "Coordinate system", new WC.TextBlock { Text = k.Crs });
-                    Ui.AddRow(g, "Latitude / longitude", new WC.TextBlock { Text = k.LatLon });
-                    Ui.AddRow(g, "Compatible with this model", new WC.TextBlock { Text = k.Compatible ? "Yes" : "No", Foreground = k.Compatible ? Ui.OkText : Ui.ErrorText, FontWeight = SW.FontWeights.SemiBold });
-                    Ui.AddRow(g, "Offset from shared position", new WC.TextBlock { Text = k.DeviationFt < 0 ? "unknown" : Geo.Distance(k.DeviationFt) });
-                    s.Children.Add(g);
-                }
+                WC.Grid g = Ui.FormGrid(170);
+                g.Margin = new SW.Thickness(0, 8, 0, 0);
+                Ui.AddRow(g, "Placement", new WC.TextBlock { Text = k.Placement, TextWrapping = SW.TextWrapping.Wrap });
+                Ui.AddRow(g, "Coordinate system", new WC.TextBlock { Text = k.Crs });
+                Ui.AddRow(g, "Latitude / longitude", new WC.TextBlock { Text = k.LatLon });
+                Ui.AddRow(g, "Compatible with this model", new WC.TextBlock { Text = k.Compatible ? "Yes" : "No", Foreground = k.Compatible ? Ui.OkText : Ui.ErrorText, FontWeight = SW.FontWeights.SemiBold });
+                Ui.AddRow(g, "Offset from shared position", new WC.TextBlock { Text = k.DeviationFt < 0 ? "unknown" : Geo.Distance(k.DeviationFt) });
+                s.Children.Add(g);
 
                 WC.TextBlock verdict = new WC.TextBlock { Text = k.Verdict, TextWrapping = SW.TextWrapping.Wrap, Foreground = fg, Margin = new SW.Thickness(0, 10, 0, 0) };
                 s.Children.Add(verdict);
                 item.Child = s;
                 p.Children.Add(item);
             }
-            return Ui.Card("REVIT LINKS (" + report.Links.Count + ")", p);
         }
 
         static void StateColours(LinkState s, out WM.Brush bg, out WM.Brush fg)

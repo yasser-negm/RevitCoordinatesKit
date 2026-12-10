@@ -124,15 +124,16 @@ namespace RevitCoordinatesKit
             return i < 0 ? null : n.Substring(i);
         }
 
-        // The site name inside "location <...>", or null when not shared
+        // The site name after "location", or null when not shared. Revit writes a real site without brackets
+        // ("location 30-05") and only the unshared case with them ("location <Not Shared>").
         public static string SharedSiteName(RevitLinkInstance li)
         {
             string p = LinkPlacement(li);
             if (p == null) return null;
-            int a = p.IndexOf('<'), b = p.LastIndexOf('>');
-            if (a < 0 || b <= a) return null;
-            string name = p.Substring(a + 1, b - a - 1).Trim();
-            return name.Equals("Not Shared", StringComparison.OrdinalIgnoreCase) ? null : name;
+            string name = p.Substring("location".Length).Trim();
+            if (name.StartsWith("<") && name.EndsWith(">")) name = name.Substring(1, name.Length - 2).Trim();
+            if (name.Length == 0 || name.Equals("Not Shared", StringComparison.OrdinalIgnoreCase)) return null;
+            return name;
         }
 
         public static bool IsRevitDefaultSite(double lat, double lon)

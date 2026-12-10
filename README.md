@@ -21,20 +21,20 @@ Two buttons on the **Manage** tab, next to *Project Location*:
 
 | | Button | What it does |
 |---|---|---|
-| <img src="docs/Report.svg" width="32"> | **Coordinates Report** | Read-only. Shows this model's coordinate system, latitude/longitude, survey point, project base point and named locations, and for **every Revit link**: is it compatible, is it placed by shared coordinates or `<Not Shared>`, and how far it sits from where its shared coordinates say it should be. Tells you in plain words why linking works or doesn't. |
+| <img src="docs/Report.svg" width="32"> | **Coordinates Report** | Read-only. Shows this model's coordinate system, latitude/longitude, survey point, project base point and named locations, and for **every Revit link**: is it compatible, is it placed by shared coordinates or `<Not Shared>`, and how far it sits from where its shared coordinates say it should be. Tells you in plain words whether linking by shared coordinates will work, and why not. |
 | <img src="docs/SetDatum.svg" width="32"> | **Set Datum** | Gives a model a map coordinate system (e.g. `UTM84-37N`) or changes the one it has. Pick a WGS 84 / UTM zone (latitude/longitude are calculated from the model's own shared coordinates) or copy the exact definition from a linked or open model. Checks afterwards that nothing moved, and rolls everything back if it did. |
 
 ## Why the dialog appears
 
-From a lot of testing on detached copies, two separate things have to match when you link *Auto - By Shared Coordinates*:
+Revit links *Auto - By Shared Coordinates* without the dialog when the two models are **compatible**, which is what the API's `SiteLocation.IsCompatibleWith()` reports and what **Coordinates Report** shows for every link. In my testing (Revit 2022, API and real project models on detached copies) that comes down to two cases:
 
-1. **The coordinate system and the site latitude/longitude.**
-   In my testing a model with *no* coordinate system but Revit's default latitude/longitude counts as different from one that is set properly. The API's `SiteLocation.IsCompatibleWith()` checks exactly this, and **Coordinates Report** shows it for every link.
+1. **Both models have the same coordinate system** (e.g. `UTM84-37N`). That's enough on its own: models that were never linked before link straight in, latitude/longitude can differ (different spots in the same zone), and it still works after *Reset Shared Coordinates* on one of them.
 
-2. **A shared-coordinates relationship between the files.**
-   As far as I can tell it isn't readable through the API. It is created only by **Acquire** or **Publish Coordinates**, and `Document.ResetSharedCoordinates()` removes it (Autodesk's API docs: *"The shared relationship with all the linked models will be eliminated"*). The only visible sign is the link instance name: `location <Site name>` instead of `location <Not Shared>`.
+2. **Neither model has a coordinate system.** Then they are only compatible once they have been related by **Acquire** or **Publish Coordinates**. Two such models that were never related are *not* compatible, even with identical latitude/longitude, and `Document.ResetSharedCoordinates()` removes the relation (Autodesk's API docs: *"The shared relationship with all the linked models will be eliminated"*).
 
-So a model can have the right coordinate system and still give the dialog, and vice versa. The report tells you which one you are dealing with.
+A model with a coordinate system and one without are never compatible.
+
+So the reliable fix is to give every model the same coordinate system, which is what **Set Datum** does. The link instance name shows how a link was placed: `location <Site name>` (by shared coordinates) or `location <Not Shared>`.
 
 > **Don't click "Align"** in that dialog unless you really mean to overwrite the host model's geolocation.
 

@@ -1,12 +1,13 @@
 // Revit Coordinates Kit - Coordinates Report: a read-only look at everything Revit compares when you link
 // "Auto - By Shared Coordinates", for this model and for every Revit link in it.
 //
-// Two separate things decide whether linking by shared coordinates works without the
-// "do not share the same coordinate system" dialog:
-//  1. The coordinate system and site latitude/longitude must match (SiteLocation.IsCompatibleWith checks this).
-//  2. A shared-coordinates relationship between the files, created only by Acquire or Publish Coordinates.
-//     It can't be read through the API; the visible sign is the link instance name:
-//     "location <Site name>" instead of "location <Not Shared>".
+// Linking by shared coordinates works without the "do not share the same coordinate system" dialog when
+// SiteLocation.IsCompatibleWith says the two models are compatible. In testing that is true when:
+//  1. both models have the same coordinate system (e.g. UTM84-37N), even if they were never linked before and even
+//     after Reset Shared Coordinates on one of them; latitude/longitude may differ (different spots in the zone), or
+//  2. neither has a coordinate system, but they were related by Acquire or Publish Coordinates. Two models without a
+//     coordinate system that were never related are not compatible, even with identical latitude/longitude.
+// The link instance name shows how a link was placed: "location <Site name>" or "location <Not Shared>".
 // The report also checks whether each link actually sits where the shared coordinates say it should.
 using System;
 using System.Collections.Generic;
@@ -173,9 +174,13 @@ namespace RevitCoordinatesKit
             if (!k.Compatible)
             {
                 k.State = LinkState.Dialog;
-                k.Verdict = "Coordinate system or latitude/longitude differ (this model: " + doc.SiteLocation.GeoCoordinateSystemIdOrNone() +
-                            ", link: " + k.Crs + "). Linking by shared coordinates shows the \"do not share the same coordinate system\" " +
-                            "dialog. Give both models the same datum, e.g. Set Datum > Copy from model.";
+                bool hostNone = string.IsNullOrEmpty(doc.SiteLocation.GeoCoordinateSystemId), linkNone = k.Crs == "none";
+                k.Verdict = "Not compatible (this model: " + doc.SiteLocation.GeoCoordinateSystemIdOrNone() + ", link: " + k.Crs + "). " +
+                            "Linking by shared coordinates shows the \"do not share the same coordinate system\" dialog. " +
+                            (hostNone && linkNone
+                                ? "Neither model has a coordinate system, so Revit needs them related by Acquire or Publish Coordinates, " +
+                                  "or give both the same datum with Set Datum."
+                                : "Give both models the same coordinate system, e.g. Set Datum > Copy from model.");
             }
             else if (sharedSite != null && aligned)
             {
@@ -195,9 +200,8 @@ namespace RevitCoordinatesKit
                 k.Verdict = (aligned
                                 ? "Same coordinate system and it sits exactly where the shared coordinates say, "
                                 : "Same coordinate system, " + dev + " from its shared position, ") +
-                            "but it was not placed by shared coordinates (<Not Shared>). Both models match, so relinking it " +
-                            "Auto - By Shared Coordinates should normally work. If the dialog still appears, one of the models probably had " +
-                            "its shared coordinates reset (e.g. Reset Shared Coordinates / Clear CRS), and Acquire or Publish Coordinates is needed.";
+                            "but it was not placed by shared coordinates (<Not Shared>). The models are compatible, so linking it again " +
+                            "Auto - By Shared Coordinates works without the dialog.";
             }
             return k;
         }
@@ -513,11 +517,12 @@ namespace RevitCoordinatesKit
         static SW.UIElement Explainer()
         {
             WC.TextBlock t = Ui.Muted(
-                "Linking \"Auto - By Shared Coordinates\" without the \"do not share the same coordinate system\" dialog needs two things:\n\n" +
-                "1.  The same coordinate system and site latitude/longitude in both models (\"Compatible\" above). " +
-                "A model with no coordinate system but Revit's default latitude/longitude still counts as different from one that is set.\n\n" +
-                "2.  A shared-coordinates relationship between the files. Only Acquire or Publish Coordinates creates it, and Reset Shared " +
-                "Coordinates removes it. The only visible sign is the link name: location <site> instead of location <Not Shared>.\n\n" +
+                "Linking \"Auto - By Shared Coordinates\" works without the \"do not share the same coordinate system\" dialog when the " +
+                "two models are compatible (\"Compatible\" above). In testing that means either:\n\n" +
+                "1.  Both have the same coordinate system (e.g. UTM84-37N). Nothing else is needed, even for models that were never linked before.\n\n" +
+                "2.  Neither has a coordinate system, and they were related by Acquire or Publish Coordinates. Reset Shared Coordinates " +
+                "removes that relation. Two such models that were never related are not compatible.\n\n" +
+                "The link name shows how it was placed: location <site> (by shared coordinates) or location <Not Shared>.\n\n" +
                 "Never click \"Align\" in that dialog unless you mean to overwrite this model's geolocation.");
             t.FontSize = 12;
             return Ui.Card("HOW TO READ THIS", t);

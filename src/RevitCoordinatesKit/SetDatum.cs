@@ -206,8 +206,8 @@ namespace RevitCoordinatesKit
             TaskDialog done = new TaskDialog(DatumTitle);
             done.MainInstruction = (changing ? "Datum changed: " : "Datum set: ") + after.Crs;
             done.MainContent = r.ToString();
-            done.FooterText = "One undo step; nothing saved or synced. If links still come in center-to-center, " +
-                              "the model may also need Acquire or Publish Coordinates (the datum alone does not create the shared-coordinates relationship). Run Coordinates Report to check.";
+            done.FooterText = "One undo step; nothing saved or synced. Links come in by shared coordinates once the other model has the same " +
+                              "coordinate system. Run Coordinates Report to check.";
             done.Show();
             return Result.Succeeded;
         }

@@ -195,8 +195,9 @@ namespace RevitCoordinatesKit
                 k.Verdict = (aligned
                                 ? "Same coordinate system and it sits exactly where the shared coordinates say, "
                                 : "Same coordinate system, " + dev + " from its shared position, ") +
-                            "but the link name shows <Not Shared>. In testing, linking such a pair by shared coordinates still gave the " +
-                            "dialog until Acquire or Publish Coordinates was done between the two models.";
+                            "but it was not placed by shared coordinates (<Not Shared>). Both models match, so relinking it " +
+                            "Auto - By Shared Coordinates should normally work. If the dialog still appears, one of the models probably had " +
+                            "its shared coordinates reset (e.g. Reset Shared Coordinates / Clear CRS), and Acquire or Publish Coordinates is needed.";
             }
             return k;
         }

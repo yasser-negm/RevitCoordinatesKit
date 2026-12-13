@@ -52,15 +52,15 @@ Still: try it on a detached copy first.
 ## Install
 
 1. Download **`RevitCoordinatesKit-Setup-x.y.z.exe`** from [Releases](../../releases).
-2. Close Revit and run it. The Revit versions found on your PC are ticked; click **Install**.
+2. Close Revit and run it. Each Revit version shows **Up to date**, **Update ready** (installed build → new build) or **Not installed**; only the ones that need it are ticked. Click **Install** / **Update**.
    No admin rights needed; files go to `%AppData%\RevitCoordinatesKit`.
 3. Start Revit and choose **Always Load**.
 
-To remove it, run the Setup again and click **Remove**.
+To update later, run the new Setup: it compares the installed add-in with its own, byte for byte, and ticks only what changed. To remove it, tick the versions and click **Remove**. An older hand-made `.addin` that loads the same add-in is renamed to `.old`, never deleted.
 
 > The Setup isn't code-signed (a certificate costs money for a free tool), so Windows may show *"Windows protected your PC"*. Click **More info > Run anyway**, or build it yourself from this source.
 
-IT / scripted installs: `RevitCoordinatesKit-Setup.exe /install [2024 2025 ...]` or `/uninstall`.
+IT / scripted installs: `RevitCoordinatesKit-Setup.exe /install` (versions found on the PC that aren't up to date), `/install 2024 2025` (those versions) or `/uninstall`. Exit codes: 0 OK, 1 error, 2 Revit is running, 3 no build for that version.
 
 ## Build from source
 

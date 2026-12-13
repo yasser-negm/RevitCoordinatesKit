@@ -50,6 +50,15 @@
     </ItemGroup>
   </Target>
 
+  <!-- 1b. Build date, shown in the Setup window and written next to the installed add-in, so the Setup can tell an
+       update from the same build -->
+  <Target Name="EmbedBuildStamp" BeforeTargets="BeforeBuild">
+    <WriteLinesToFile File="$(IntermediateOutputPath)build-stamp.txt" Lines="$([System.DateTime]::Now.ToString('yyyy-MM-dd HH:mm'))" Overwrite="true" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)build-stamp.txt" LogicalName="build-stamp.txt" />
+    </ItemGroup>
+  </Target>
+
   <!-- 2. Release only: put the Setup and a zip (Setup + README + LICENSE) in dist\ -->
   <Target Name="PackageDist" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
     <PropertyGroup>

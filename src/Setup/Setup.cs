@@ -4,8 +4,8 @@
 //   %AppData%\Autodesk\Revit\Addins\<year>\RevitCoordinatesKit.addin
 //
 // Without arguments it opens a window. For IT / scripts:
-//   RevitCoordinatesKit-Setup.exe /install            versions of Revit found on the PC
-//   RevitCoordinatesKit-Setup.exe /install 2024 2025  those versions
+//   RevitCoordinatesKit-Setup.exe /install            versions of Revit found on the PC that aren't up to date
+//   RevitCoordinatesKit-Setup.exe /install 2024 2025  those versions (always reinstalled)
 //   RevitCoordinatesKit-Setup.exe /uninstall          all versions
 // Exit codes: 0 OK, 1 error, 2 Revit is running, 3 no build for that version.
 using System;
@@ -47,7 +47,8 @@ namespace RevitCoordinatesKitSetup
                 Dictionary<string, string> payload = Kit.Payload();
                 List<string> years = args.Where(a => Regex.IsMatch(a, @"^\d{4}$")).ToList();
                 if (years.Count == 0)
-                    years = remove ? payload.Keys.ToList() : payload.Keys.Where(Kit.RevitInstalled).ToList();
+                    years = remove ? payload.Keys.Where(Kit.IsInstalled).ToList()
+                                   : payload.Keys.Where(y => (Kit.RevitInstalled(y) || Kit.IsInstalled(y)) && !Kit.UpToDate(y, payload[y])).ToList();
                 if (Kit.RevitRunning()) return 2;
                 foreach (string y in years)
                 {
@@ -73,6 +74,24 @@ namespace RevitCoordinatesKitSetup
         static List<string> uninstallNames;
 
         public static string Version { get { return Asm.GetName().Version.ToString(3); } }
+
+        // When this Setup was built, e.g. "2026-12-13 10:40" (written by the build into build-stamp.txt)
+        public static string Stamp
+        {
+            get
+            {
+                try
+                {
+                    using (Stream s = Asm.GetManifestResourceStream("build-stamp.txt"))
+                        if (s != null) using (StreamReader r = new StreamReader(s)) return r.ReadToEnd().Trim();
+                }
+                catch (Exception) { }
+                return "";
+            }
+        }
+
+        // What this Setup installs, as shown in the list: "1.0.0 (2026-12-13 10:40)"
+        public static string NewBuild { get { return Stamp.Length > 0 ? Version + " (" + Stamp + ")" : Version; } }
         static string AppData { get { return Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData); } }
         public static string AppFolder(string year) { return Path.Combine(AppData, "RevitCoordinatesKit", year); }
         public static string Manifest(string year) { return Path.Combine(AppData, "Autodesk", "Revit", "Addins", year, "RevitCoordinatesKit.addin"); }
@@ -120,24 +139,83 @@ namespace RevitCoordinatesKitSetup
             return names;
         }
 
-        // Kit version installed for this Revit version ("" = not installed)
+        // Installed for this Revit version: our manifest exists and points at our folder
+        public static bool IsInstalled(string year)
+        {
+            try { return File.Exists(Manifest(year)) && File.ReadAllText(Manifest(year)).IndexOf(AppFolder(year), StringComparison.OrdinalIgnoreCase) >= 0; }
+            catch (Exception) { return false; }
+        }
+
+        // Kit version (and build) installed for this Revit version ("" = not installed)
         public static string InstalledVersion(string year)
         {
-            if (!File.Exists(Manifest(year))) return "";
+            if (!IsInstalled(year)) return "";
             string v = Path.Combine(AppFolder(year), "version.txt");
-            return File.Exists(v) ? File.ReadAllText(v).Trim() : "?";
+            try { return File.Exists(v) ? File.ReadAllText(v).Trim() : "older build"; }
+            catch (Exception) { return "older build"; }
+        }
+
+        // true when the installed DLL is byte for byte the one in this Setup
+        public static bool UpToDate(string year, string resource)
+        {
+            if (!IsInstalled(year)) return false;
+            string dll = Path.Combine(AppFolder(year), Dll);
+            if (!File.Exists(dll)) return false;
+            try
+            {
+                using (Stream a = Asm.GetManifestResourceStream(resource))
+                using (FileStream b = File.OpenRead(dll))
+                    return SameBytes(a, b);
+            }
+            catch (Exception) { return false; }
+        }
+
+        static bool SameBytes(Stream a, Stream b)
+        {
+            if (a.Length != b.Length) return false;
+            byte[] x = new byte[65536], y = new byte[65536];
+            while (true)
+            {
+                int n = a.Read(x, 0, x.Length);
+                if (n == 0) return true;
+                int m = 0;
+                while (m < n) { int r = b.Read(y, m, n - m); if (r == 0) return false; m += r; }
+                for (int i = 0; i < n; i++) if (x[i] != y[i]) return false;
+            }
+        }
+
+        // Other manifests in that Revit version's Addins folder that load this add-in (e.g. a hand-made developer one)
+        public static List<string> OtherManifests(string year)
+        {
+            List<string> list = new List<string>();
+            string dir = Path.GetDirectoryName(Manifest(year));
+            if (!Directory.Exists(dir)) return list;
+            foreach (string f in Directory.GetFiles(dir, "*.addin"))
+            {
+                if (string.Equals(f, Manifest(year), StringComparison.OrdinalIgnoreCase)) continue;
+                try { if (File.ReadAllText(f).IndexOf("RevitCoordinatesKit.App", StringComparison.Ordinal) >= 0) list.Add(f); }
+                catch (Exception) { }
+            }
+            return list;
         }
 
         public static bool RevitRunning() { return Process.GetProcessesByName("Revit").Length > 0; }
 
-        public static void Install(string year, string resource)
+        // Returns notes for the user (e.g. a renamed developer manifest)
+        public static List<string> Install(string year, string resource)
         {
+            List<string> notes = new List<string>();
             string folder = AppFolder(year);
             Directory.CreateDirectory(folder);
-            using (Stream s = Asm.GetManifestResourceStream(resource))
-            using (FileStream f = File.Create(Path.Combine(folder, Dll)))
-                s.CopyTo(f);
-            File.WriteAllText(Path.Combine(folder, "version.txt"), Version);
+            try
+            {
+                using (Stream s = Asm.GetManifestResourceStream(resource))
+                using (FileStream f = File.Create(Path.Combine(folder, Dll)))
+                    s.CopyTo(f);
+            }
+            catch (IOException ex) { throw InUse(ex); }
+            catch (UnauthorizedAccessException ex) { throw InUse(ex); }
+            File.WriteAllText(Path.Combine(folder, "version.txt"), NewBuild);
 
             string xml =
                 "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n" +
@@ -153,12 +231,33 @@ namespace RevitCoordinatesKitSetup
                 "</RevitAddIns>\r\n";
             Directory.CreateDirectory(Path.GetDirectoryName(Manifest(year)));
             File.WriteAllText(Manifest(year), xml, new UTF8Encoding(true));
+
+            // Another manifest loading the same add-in would make Revit load it twice: rename it to .old, never delete
+            foreach (string f in OtherManifests(year))
+            {
+                try
+                {
+                    string old = f + ".old";
+                    if (File.Exists(old)) old = f + "." + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".old";
+                    File.Move(f, old);
+                    notes.Add("Revit " + year + ": renamed " + Path.GetFileName(f) + " to " + Path.GetFileName(old) + " so Revit loads only one copy.");
+                }
+                catch (Exception) { }
+            }
+            return notes;
+        }
+
+        static Exception InUse(Exception ex)
+        {
+            return new Exception("the add-in file is in use. Close Revit completely (check Task Manager for a hidden Revit.exe), then try again. (" + ex.Message + ")");
         }
 
         public static void Remove(string year)
         {
             if (File.Exists(Manifest(year))) File.Delete(Manifest(year));
-            if (Directory.Exists(AppFolder(year))) Directory.Delete(AppFolder(year), true);
+            try { if (Directory.Exists(AppFolder(year))) Directory.Delete(AppFolder(year), true); }
+            catch (IOException ex) { throw InUse(ex); }
+            catch (UnauthorizedAccessException ex) { throw InUse(ex); }
             string root = Path.Combine(AppData, "RevitCoordinatesKit");
             if (Directory.Exists(root) && !Directory.EnumerateFileSystemEntries(root).Any()) Directory.Delete(root);
         }
@@ -169,7 +268,7 @@ namespace RevitCoordinatesKitSetup
     {
         static readonly WM.Brush TextBrush = B(15, 23, 42), Muted = B(100, 116, 139), Line = B(226, 232, 240),
                                  CardBg = B(248, 250, 252), Accent = B(37, 99, 235), Green = B(21, 128, 61),
-                                 ErrorText = B(185, 28, 28);
+                                 ErrorText = B(185, 28, 28), Amber = B(180, 83, 9);
 
         readonly Dictionary<string, string> payload = Kit.Payload();
         readonly Dictionary<string, WC.CheckBox> boxes = new Dictionary<string, WC.CheckBox>();
@@ -207,13 +306,13 @@ namespace RevitCoordinatesKitSetup
             head.Children.Add(logo);
             WC.StackPanel ht = new WC.StackPanel { VerticalAlignment = SW.VerticalAlignment.Center };
             ht.Children.Add(new WC.TextBlock { Text = Kit.Name, FontSize = 20, FontWeight = SW.FontWeights.SemiBold });
-            ht.Children.Add(new WC.TextBlock { Text = "Version " + Kit.Version + "   ·   Set Datum and Coordinates Report for Revit", Foreground = Muted, TextWrapping = SW.TextWrapping.Wrap });
+            ht.Children.Add(new WC.TextBlock { Text = "Version " + Kit.Version + (Kit.Stamp.Length > 0 ? "   ·   built " + Kit.Stamp : "") + "   ·   Set Datum and Coordinates Report", Foreground = Muted, TextWrapping = SW.TextWrapping.Wrap });
             head.Children.Add(ht);
             root.Children.Add(head);
 
             root.Children.Add(new WC.TextBlock
             {
-                Text = "Choose the Revit versions. Versions found on this PC are ticked.",
+                Text = "Only the Revit versions that need installing or updating are ticked. Tick any other version to reinstall it.",
                 Margin = new SW.Thickness(0, 0, 0, 10), TextWrapping = SW.TextWrapping.Wrap
             });
 
@@ -227,7 +326,7 @@ namespace RevitCoordinatesKitSetup
             foreach (string y in payload.Keys.OrderBy(k => k))
             {
                 WC.DockPanel row = new WC.DockPanel { Margin = new SW.Thickness(0, 6, 0, 6) };
-                WC.TextBlock st = new WC.TextBlock { VerticalAlignment = SW.VerticalAlignment.Center, Foreground = Muted };
+                WC.TextBlock st = new WC.TextBlock { VerticalAlignment = SW.VerticalAlignment.Center, Foreground = Muted, TextAlignment = SW.TextAlignment.Right, MinWidth = 190, TextWrapping = SW.TextWrapping.Wrap };
                 WC.DockPanel.SetDock(st, WC.Dock.Right);
                 row.Children.Add(st);
                 WC.CheckBox cb = new WC.CheckBox
@@ -285,7 +384,28 @@ namespace RevitCoordinatesKitSetup
             Content = root;
 
             Refresh(true);
-            status.Text = payload.Count > 0 ? "No admin rights needed. Close Revit before installing." : "";
+            ShowSummary();
+        }
+
+        // What needs doing, in one line under the list
+        void ShowSummary()
+        {
+            if (payload.Count == 0) { status.Text = ""; return; }
+            List<string> updates = payload.Keys.Where(y => Kit.IsInstalled(y) && !Kit.UpToDate(y, payload[y])).OrderBy(y => y).ToList();
+            List<string> dev = payload.Keys.Where(y => !Kit.IsInstalled(y) && Kit.OtherManifests(y).Count > 0).OrderBy(y => y).ToList();
+            List<string> fresh = payload.Keys.Where(y => !Kit.IsInstalled(y) && !dev.Contains(y) && Kit.RevitInstalled(y)).OrderBy(y => y).ToList();
+            updates.AddRange(dev);
+            List<string> parts = new List<string>();
+            if (updates.Count > 0) parts.Add((updates.Count == 1 ? "1 update" : updates.Count + " updates") + " ready: Revit " + string.Join(", ", updates) + ".");
+            if (fresh.Count > 0) parts.Add("Not installed yet: Revit " + string.Join(", ", fresh) + ".");
+            if (parts.Count == 0)
+            {
+                status.Foreground = Green;
+                status.Text = payload.Keys.Any(Kit.IsInstalled) ? "Everything is up to date. Nothing to install." : "No Revit version found on this PC. Tick a version to install it anyway.";
+                return;
+            }
+            status.Foreground = TextBrush;
+            status.Text = string.Join(" ", parts) + " Close Revit first. No admin rights needed.";
         }
 
         void Refresh(bool setTicks)
@@ -293,22 +413,36 @@ namespace RevitCoordinatesKitSetup
             foreach (string y in boxes.Keys)
             {
                 bool revit = Kit.RevitInstalled(y);
-                string kit = Kit.InstalledVersion(y);
-                List<string> parts = new List<string>();
-                if (kit.Length > 0) parts.Add("installed (" + kit + ")");
-                else parts.Add(revit ? "Revit found" : "Revit not found");
-                states[y].Text = string.Join("  ·  ", parts);
-                states[y].Foreground = kit.Length > 0 ? Green : Muted;
-                if (setTicks) boxes[y].IsChecked = revit || kit.Length > 0;
+                bool installed = Kit.IsInstalled(y);
+                bool current = installed && Kit.UpToDate(y, payload[y]);
+                bool devBuild = !installed && Kit.OtherManifests(y).Count > 0;
+                string head, sub;
+                WM.Brush color;
+                bool tick;
+                if (current) { head = "\u2713 Up to date"; sub = Kit.InstalledVersion(y); color = Green; tick = false; }
+                else if (installed) { head = "Update ready"; sub = Kit.InstalledVersion(y) + "  \u2192  " + Kit.NewBuild; color = Amber; tick = true; }
+                else if (devBuild) { head = "Update ready"; sub = "replaces a developer build"; color = Amber; tick = true; }
+                else if (revit) { head = "Not installed"; sub = "Revit " + y + " found"; color = TextBrush; tick = true; }
+                else { head = "Not installed"; sub = "Revit " + y + " not found"; color = Muted; tick = false; }
+
+                WC.TextBlock st = states[y];
+                st.Inlines.Clear();
+                st.Inlines.Add(new SW.Documents.Run(head) { FontWeight = SW.FontWeights.SemiBold, Foreground = color });
+                st.Inlines.Add(new SW.Documents.LineBreak());
+                st.Inlines.Add(new SW.Documents.Run(sub) { Foreground = Muted, FontSize = 12 });
+                if (setTicks) boxes[y].IsChecked = tick;
             }
             UpdateButtons();
         }
 
         void UpdateButtons()
         {
-            bool any = boxes.Values.Any(b => b.IsChecked == true);
-            install.IsEnabled = any;
-            remove.IsEnabled = any && boxes.Where(kv => kv.Value.IsChecked == true).Any(kv => Kit.InstalledVersion(kv.Key).Length > 0);
+            List<string> ticked = boxes.Where(kv => kv.Value.IsChecked == true).Select(kv => kv.Key).ToList();
+            install.IsEnabled = ticked.Count > 0;
+            install.Content = ticked.Count == 0 ? "Install"
+                            : ticked.All(Kit.IsInstalled) ? "Update (" + ticked.Count + ")"
+                            : "Install (" + ticked.Count + ")";
+            remove.IsEnabled = ticked.Any(Kit.IsInstalled);
         }
 
         void Run(bool removing)
@@ -317,33 +451,37 @@ namespace RevitCoordinatesKitSetup
             if (years.Count == 0) return;
             if (Kit.RevitRunning())
             {
-                SW.MessageBox.Show(this, "Revit is running. Close it first, then try again.", Kit.Name, SW.MessageBoxButton.OK, SW.MessageBoxImage.Warning);
+                SW.MessageBox.Show(this, "Revit is running. Close it first, then try again.\n\nIf it already looks closed, check Task Manager for a hidden Revit.exe.",
+                    Kit.Name, SW.MessageBoxButton.OK, SW.MessageBoxImage.Warning);
                 return;
             }
 
-            List<string> errors = new List<string>();
+            if (removing) years = years.Where(Kit.IsInstalled).ToList();
+            List<string> errors = new List<string>(), notes = new List<string>(), done = new List<string>();
             foreach (string y in years)
             {
                 try
                 {
                     if (removing) Kit.Remove(y);
-                    else Kit.Install(y, payload[y]);
+                    else notes.AddRange(Kit.Install(y, payload[y]));
+                    done.Add(y);
                 }
                 catch (Exception ex) { errors.Add("Revit " + y + ": " + ex.Message); }
             }
-            Refresh(false);
+            Refresh(true);
 
             if (errors.Count > 0)
             {
                 status.Foreground = ErrorText;
-                status.Text = "Some versions failed:\n" + string.Join("\n", errors);
+                status.Text = (done.Count > 0 ? (removing ? "Removed from Revit " : "Installed for Revit ") + string.Join(", ", done) + ".\n" : "") +
+                              "Failed:\n" + string.Join("\n", errors);
                 return;
             }
             status.Foreground = Green;
             status.Text = removing
-                ? "Removed from Revit " + string.Join(", ", years) + "."
-                : "Installed for Revit " + string.Join(", ", years) + ". Start Revit and choose \"Always Load\". " +
-                  "The buttons are on the Manage tab, next to Project Location.";
+                ? "Removed from Revit " + string.Join(", ", done) + "."
+                : "Installed for Revit " + string.Join(", ", done) + ". Start Revit and choose \"Always Load\". " +
+                  "The buttons are on the Manage tab, next to Project Location." + (notes.Count > 0 ? "\n" + string.Join("\n", notes) : "");
         }
 
         static WMI.BitmapSource Logo()

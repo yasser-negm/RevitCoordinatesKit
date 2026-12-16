@@ -191,8 +191,8 @@ namespace RevitCoordinatesKit
             {
                 k.State = LinkState.Moved;
                 k.Verdict = "Same coordinate system and placed on site \"" + sharedSite + "\", but it sits " + dev +
-                            " from where the shared coordinates put it. It may have been moved or pinned off after placing, " +
-                            "or one of the models' shared coordinates changed since.";
+                            " from where the shared coordinates put it. Revit normally keeps such a link on its site, so check the link's " +
+                            "position and the site in Manage > Location, and Manage Links > Save Positions if the link was changed.";
             }
             else
             {

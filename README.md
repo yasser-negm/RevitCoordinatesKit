@@ -26,17 +26,17 @@ Two buttons on the **Manage** tab, next to *Project Location*:
 
 ## Why the dialog appears
 
-Revit links *Auto - By Shared Coordinates* without the dialog when the two models are **compatible**, which is what the API's `SiteLocation.IsCompatibleWith()` reports and what **Coordinates Report** shows for every link. In my testing (Revit 2022, API and real project models on detached copies) that comes down to two cases:
+Revit links *Auto - By Shared Coordinates* without the dialog when the two models are **compatible**, which is what the API's `SiteLocation.IsCompatibleWith()` reports and what **Coordinates Report** shows for every link. In my testing (Revit 2022: linking through the API on throwaway test projects, which fails with exactly the dialog's message, plus earlier tests through the normal Link dialog on detached copies of real project models) that comes down to two cases:
 
-1. **Both models have the same coordinate system** (e.g. `UTM84-37N`). That's enough on its own: models that were never linked before link straight in, latitude/longitude can differ (different spots in the same zone), and it still works after *Reset Shared Coordinates* on one of them.
+1. **Both models have the same coordinate system** (e.g. `UTM84-37N`). That's enough on its own: models that were never linked before link straight in, latitude/longitude can differ (different spots in the same zone), and it still works after *Reset Shared Coordinates* on one of them, even one that was already linked by shared coordinates.
 
-2. **Neither model has a coordinate system.** Then they are only compatible once they have been related by **Acquire** or **Publish Coordinates**. Two such models that were never related are *not* compatible, even with identical latitude/longitude, and `Document.ResetSharedCoordinates()` removes the relation (Autodesk's API docs: *"The shared relationship with all the linked models will be eliminated"*).
+2. **Neither model has a coordinate system.** Then they are only compatible once they have been related by **Acquire** or **Publish Coordinates**. Two such models that were never related are *not* compatible, even with identical latitude/longitude, and *Reset Shared Coordinates* on one of them removes the relation: they are not compatible again until the next Acquire (tested; Autodesk's API docs also say *"The shared relationship with all the linked models will be eliminated"*).
 
-A model with a coordinate system and one without are never compatible.
+A model with a coordinate system and one without weren't compatible in any test, even when the one without had exactly the same latitude/longitude and time zone.
 
 So the reliable fix is to give every model the same coordinate system, which is what **Set Datum** does. The link instance name shows how a link was placed: `location <Site name>` (by shared coordinates) or `location <Not Shared>`.
 
-> **Don't click "Align"** in that dialog unless you really mean to overwrite the host model's geolocation.
+> **Don't click "Align"** in that dialog unless you mean to change the host model's geolocation: in earlier testing it wrote the link's coordinate system into the host.
 
 ## Safety
 
@@ -84,7 +84,7 @@ Or open `RevitCoordinatesKit.sln` in Visual Studio, pick **Release** and **Build
 
 ## Status and honesty
 
-Built with a lot of AI help and tested hard, mostly on **Revit 2022** with real project models (detached copies). The 2023-2026 builds use the same code but have had less testing; please report anything odd.
+Built with a lot of AI help and tested hard, mostly on **Revit 2022** with real project models (detached copies). The 2023-2026 builds use the same code and build cleanly, but haven't been run in those Revit versions yet; please report anything odd.
 
 The behaviour described above comes from testing, not from Autodesk documentation, except where quoted. If you know better or find a case where it breaks, please [open an issue](../../issues). Pull requests are welcome.
 

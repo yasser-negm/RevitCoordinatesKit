@@ -47,7 +47,7 @@ namespace RevitCoordinatesKit
         }
     }
 
-    enum LinkState { Ok, Dialog, NotShared, Moved, NotLoaded }
+    enum LinkState { Ok, Dialog, NotShared, NotLoaded }
 
     class LocationInfo
     {
@@ -76,7 +76,7 @@ namespace RevitCoordinatesKit
         public XYZ SurveyShared, SurveyInternal, BaseShared, BaseInternal;
         public List<LinkInfo> Links = new List<LinkInfo>();
 
-        const double MovedTolFt = 1.0 / Geo.FtToMm;   // 1 mm
+        const double SamePlaceTolFt = 1.0 / Geo.FtToMm;   // 1 mm
 
         public static CoordinatesReport Build(Document doc)
         {
@@ -168,7 +168,7 @@ namespace RevitCoordinatesKit
                 }
             k.DeviationFt = best;
 
-            bool aligned = k.DeviationFt >= 0 && k.DeviationFt <= MovedTolFt;
+            bool aligned = k.DeviationFt >= 0 && k.DeviationFt <= SamePlaceTolFt;
             string dev = k.DeviationFt < 0 ? "unknown" : Geo.Distance(k.DeviationFt);
 
             if (!k.Compatible)
@@ -182,17 +182,10 @@ namespace RevitCoordinatesKit
                                   "or give both the same datum with Set Datum."
                                 : "Give both models the same coordinate system, e.g. Set Datum > Copy from model.");
             }
-            else if (sharedSite != null && aligned)
-            {
-                k.State = LinkState.Ok;
-                k.Verdict = "Same coordinate system, placed on site \"" + sharedSite + "\", and it sits exactly where the shared coordinates say.";
-            }
             else if (sharedSite != null)
             {
-                k.State = LinkState.Moved;
-                k.Verdict = "Same coordinate system and placed on site \"" + sharedSite + "\", but it sits " + dev +
-                            " from where the shared coordinates put it. Revit normally keeps such a link on its site, so check the link's " +
-                            "position and the site in Manage > Location, and Manage Links > Save Positions if the link was changed.";
+                k.State = LinkState.Ok;
+                k.Verdict = "Same coordinate system and placed by shared coordinates on site \"" + sharedSite + "\".";
             }
             else
             {
@@ -252,7 +245,6 @@ namespace RevitCoordinatesKit
                 case LinkState.Ok: return "OK";
                 case LinkState.Dialog: return "Different coordinate system";
                 case LinkState.NotShared: return "Not shared";
-                case LinkState.Moved: return "Moved";
                 default: return "Not loaded";
             }
         }
@@ -336,7 +328,7 @@ namespace RevitCoordinatesKit
         {
             int ok = report.Links.Count(k => k.State == LinkState.Ok);
             int dlg = report.Links.Count(k => k.State == LinkState.Dialog);
-            int ns = report.Links.Count(k => k.State == LinkState.NotShared || k.State == LinkState.Moved);
+            int ns = report.Links.Count(k => k.State == LinkState.NotShared);
             int nl = report.Links.Count(k => k.State == LinkState.NotLoaded);
 
             string text;
@@ -347,7 +339,7 @@ namespace RevitCoordinatesKit
                 List<string> parts = new List<string>();
                 if (ok > 0) parts.Add(ok + " OK");
                 if (dlg > 0) parts.Add(dlg + " with a different coordinate system");
-                if (ns > 0) parts.Add(ns + " not shared or moved");
+                if (ns > 0) parts.Add(ns + " not placed by shared coordinates");
                 if (nl > 0) parts.Add(nl + " not loaded");
                 text = report.Links.Count + (report.Links.Count == 1 ? " Revit link: " : " Revit links: ") + string.Join(", ", parts) + ".";
             }
@@ -408,7 +400,7 @@ namespace RevitCoordinatesKit
             switch (f)
             {
                 case LinkFilter.Loaded: return k.Loaded;
-                case LinkFilter.Problems: return k.State == LinkState.Dialog || k.State == LinkState.NotShared || k.State == LinkState.Moved;
+                case LinkFilter.Problems: return k.State == LinkState.Dialog || k.State == LinkState.NotShared;
                 case LinkFilter.NotLoaded: return !k.Loaded;
                 default: return true;
             }
@@ -509,7 +501,6 @@ namespace RevitCoordinatesKit
                 case LinkState.Ok: bg = Ui.OkSoft; fg = Ui.OkText; break;
                 case LinkState.Dialog: bg = Ui.ErrorSoft; fg = Ui.ErrorText; break;
                 case LinkState.NotShared:
-                case LinkState.Moved: bg = Ui.WarnSoft; fg = Ui.WarnText; break;
                 default: bg = Ui.GreySoft; fg = Ui.MutedBrush; break;
             }
         }

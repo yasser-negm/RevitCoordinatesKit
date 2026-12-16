@@ -36,7 +36,7 @@ A model with a coordinate system and one without weren't compatible in any test,
 
 So the reliable fix is to give every model the same coordinate system, which is what **Set Datum** does. The link instance name shows how a link was placed: `location <Site name>` (by shared coordinates) or `location <Not Shared>`.
 
-> **Don't click "Align"** in that dialog unless you mean to change the host model's geolocation: in earlier testing it wrote the link's coordinate system into the host.
+> **Don't click "Align"** in that dialog unless you mean to change the host model: as the dialog itself says, it updates the host's geolocation (latitude/longitude) to the link's, and in earlier testing it also wrote the link's coordinate system into the host.
 
 ## Safety
 

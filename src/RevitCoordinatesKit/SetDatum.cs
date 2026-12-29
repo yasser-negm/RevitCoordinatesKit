@@ -256,7 +256,7 @@ namespace RevitCoordinatesKit
         readonly WC.CheckBox chkSite = new WC.CheckBox();
         readonly WC.TextBlock zoneMsg = new WC.TextBlock(), srcMsg = new WC.TextBlock(), tzMsg = new WC.TextBlock();
         readonly WC.TextBlock preview = new WC.TextBlock();
-        readonly WC.TextBlock tzLabel = new WC.TextBlock();
+        readonly WC.TextBlock tzLabel = new WC.TextBlock(), siteLabel = new WC.TextBlock();
         WC.Button okButton;
 
         static readonly WM.Brush TextMuted = Ui.MutedBrush;
@@ -326,6 +326,8 @@ namespace RevitCoordinatesKit
             // ---- Card: location ----
             WC.StackPanel loc = new WC.StackPanel();
             chkSite.IsChecked = true;
+            siteLabel.TextWrapping = SW.TextWrapping.Wrap;   // a TextBlock, because a plain string never wraps
+            chkSite.Content = siteLabel;
             chkSite.Margin = new SW.Thickness(0, 0, 0, 10);
             loc.Children.Add(chkSite);
             WC.Grid tzGrid = Ui.FormGrid(170);
@@ -379,9 +381,11 @@ namespace RevitCoordinatesKit
                 WC.ComboBox box = cb;
                 box.PreviewKeyDown += (sender, args) => { if (args.Key == WI.Key.Enter || args.Key == WI.Key.Return) { PickHighlighted(box); args.Handled = true; } };
             }
-            cbSrc.AddHandler(WC.Primitives.TextBoxBase.TextChangedEvent, new WC.TextChangedEventHandler(delegate { Build(false); }));
-            cbTz.AddHandler(WC.Primitives.TextBoxBase.TextChangedEvent, new WC.TextChangedEventHandler(delegate { Build(false); }));
-            Loaded += delegate { Build(false); };
+            // These two also fire while the window is being laid out for the first time. Changing texts at that moment
+            // leaves rows with the wrong height and cuts text off, so the update waits until the layout is done.
+            cbSrc.AddHandler(WC.Primitives.TextBoxBase.TextChangedEvent, new WC.TextChangedEventHandler(delegate { Dispatcher.BeginInvoke(new Action(() => Build(false))); }));
+            cbTz.AddHandler(WC.Primitives.TextBoxBase.TextChangedEvent, new WC.TextChangedEventHandler(delegate { Dispatcher.BeginInvoke(new Action(() => Build(false))); }));
+            Build(false);   // all texts are in place before the first layout
         }
 
         // Reads the controls, updates enabled states and the preview. Returns true when the input is valid.
@@ -392,18 +396,12 @@ namespace RevitCoordinatesKit
             bool setSite = chkSite.IsChecked == true;
             cbZone.IsEnabled = zoneMode;
             cbSrc.IsEnabled = !zoneMode && sources.Count > 0;
-            cbTz.IsEnabled = zoneMode && setSite;
-            tzLabel.Opacity = cbTz.IsEnabled ? 1 : 0.5;
-            // A TextBlock, not a plain string, so a long label wraps instead of being cut off
-            chkSite.Content = new WC.TextBlock
-            {
-                TextWrapping = SW.TextWrapping.Wrap,
-                Text = zoneMode ? "Also set latitude / longitude (from the model's coordinates) and time zone"
-                                : "Also copy latitude / longitude and time zone from that model"
-            };
+            siteLabel.Text = zoneMode ? "Also set latitude / longitude (from the model's coordinates) and time zone"
+                                      : "Also copy latitude / longitude and time zone from that model";
 
             DatumChoice c = new DatumChoice { FromZone = zoneMode, SetSite = setSite };
             string error = null;
+            bool outside = false;   // the model's coordinates can't be in the chosen zone, so there is no latitude/longitude to set
             ResetMsg(zoneMsg); ResetMsg(srcMsg); ResetMsg(tzMsg);
 
             if (zoneMode)
@@ -422,8 +420,9 @@ namespace RevitCoordinatesKit
                 {
                     c.Zone = zone; c.North = north; c.ZoneKey = "UTM84-" + zone + (north ? "N" : "S");
                     double lat, lon;
-                    Geo.UtmToLatLon(originE, originN, zone, north, out lat, out lon);
-                    c.Lat = lat; c.Lon = lon;
+                    outside = !Geo.UtmToLatLon(originE, originN, zone, north, out lat, out lon);
+                    if (outside) c.SetSite = setSite = false;
+                    else { c.Lat = lat; c.Lon = lon; }
                     if (setSite)
                     {
                         double tz;
@@ -448,6 +447,9 @@ namespace RevitCoordinatesKit
                 else { c.Source = s; c.Lat = s.Lat; c.Lon = s.Lon; c.Tz = s.Tz; }
             }
 
+            cbTz.IsEnabled = zoneMode && setSite;
+            tzLabel.Opacity = cbTz.IsEnabled ? 1 : 0.5;
+
             if (error != null)
             {
                 preview.Text = string.IsNullOrWhiteSpace(cbZone.Text) && zoneMode ? "Pick or type a UTM zone to continue." : "Fix the highlighted field to continue.";
@@ -459,6 +461,9 @@ namespace RevitCoordinatesKit
             preview.Text = "Will set:  " + what + "\n" +
                 (setSite ? "Latitude " + Geo.Deg(c.Lat) + ",  longitude " + Geo.Deg(c.Lon) +
                            ",  time zone UTC" + Geo.TzText(c.Tz)
+                         : outside ? "Latitude, longitude and time zone stay as they are, because the model's coordinates (E " +
+                                     originE.ToString("0.###", CultureInfo.InvariantCulture) + ", N " + originN.ToString("0.###", CultureInfo.InvariantCulture) +
+                                     ") are outside this zone."
                          : "Latitude / longitude / time zone stay as they are.");
             okButton.IsEnabled = true;
             if (final) Choice = c;

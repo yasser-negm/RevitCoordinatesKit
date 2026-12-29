@@ -142,7 +142,9 @@ namespace RevitCoordinatesKit
         }
 
         // WGS 84 / UTM -> geographic (radians). Matches Revit's own values to 6 decimals in testing.
-        public static void UtmToLatLon(double e, double n, int zone, bool north, out double lat, out double lon)
+        // False when the coordinates are far outside the zone (e.g. 0, 0 in a south zone is beyond the pole);
+        // the formula then gives nonsense numbers that must not be shown or used.
+        public static bool UtmToLatLon(double e, double n, int zone, bool north, out double lat, out double lon)
         {
             double a = 6378137.0, f = 1 / 298.257223563, e2 = f * (2 - f), k0 = 0.9996, ep2 = e2 / (1 - e2);
             double x = e - 500000.0, y = north ? n : n - 10000000.0;
@@ -160,6 +162,8 @@ namespace RevitCoordinatesKit
             double lon0 = ((zone - 1) * 6 - 180 + 3) * Math.PI / 180;
             lon = lon0 + (d - (1 + 2 * t1 + c1) * Math.Pow(d, 3) / 6
                   + (5 - 2 * c1 + 28 * t1 - 3 * c1 * c1 + 8 * ep2 + 24 * t1 * t1) * Math.Pow(d, 5) / 120) / c;
+            const double deg = Math.PI / 180;
+            return Math.Abs(lat) <= 85 * deg && Math.Abs(lon - lon0) <= 30 * deg;   // UTM covers 80S to 84N; also false for NaN
         }
 
         // ---------- formatting ----------

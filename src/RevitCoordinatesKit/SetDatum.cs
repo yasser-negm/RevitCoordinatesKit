@@ -251,7 +251,8 @@ namespace RevitCoordinatesKit
         readonly List<DatumSource> sources;
 
         readonly WC.RadioButton rbZone = new WC.RadioButton(), rbCopy = new WC.RadioButton();
-        readonly WC.ComboBox cbZone = new WC.ComboBox(), cbSrc = new WC.ComboBox(), cbTz = new WC.ComboBox();
+        readonly ZoneBox cbZone = new ZoneBox();
+        readonly WC.ComboBox cbSrc = new WC.ComboBox(), cbTz = new WC.ComboBox();
         readonly WC.CheckBox chkSite = new WC.CheckBox();
         readonly WC.TextBlock zoneMsg = new WC.TextBlock(), srcMsg = new WC.TextBlock(), tzMsg = new WC.TextBlock();
         readonly WC.TextBlock preview = new WC.TextBlock();
@@ -304,10 +305,6 @@ namespace RevitCoordinatesKit
             // Suggest the zone from the model's latitude/longitude, unless it's still Revit's default
             int suggest = Math.Max(1, Math.Min(60, (int)Math.Floor((lon * 180 / Math.PI + 180) / 6) + 1));
             bool north = lat >= 0;
-            for (int z = 1; z <= 60; z++) cbZone.Items.Add("UTM84-" + z + "N");
-            for (int z = 1; z <= 60; z++) cbZone.Items.Add("UTM84-" + z + "S");
-            SetupCombo(cbZone);
-            cbZone.IsTextSearchEnabled = false;   // the list is filtered as you type instead (see FilterZones)
             cbZone.Text = defaultSite ? "" : "UTM84-" + suggest + (north ? "N" : "S");
             zoneMsg.Text = defaultSite ? "Type or pick your project's zone, e.g. 37N, 31N, UTM84-18S."
                                        : "Type or pick, e.g. 37N or 18S.  Suggested from the model's latitude/longitude.";
@@ -374,12 +371,10 @@ namespace RevitCoordinatesKit
             SW.RoutedEventHandler upd = delegate { Build(false); };
             rbZone.Checked += upd; rbCopy.Checked += upd;
             chkSite.Checked += upd; chkSite.Unchecked += upd;
-            cbZone.SelectionChanged += delegate { Dispatcher.BeginInvoke(new Action(() => Build(false))); };
             cbSrc.SelectionChanged += delegate { Dispatcher.BeginInvoke(new Action(() => Build(false))); };
             cbTz.SelectionChanged += delegate { Dispatcher.BeginInvoke(new Action(() => Build(false))); };
-            cbZone.AddHandler(WC.Primitives.TextBoxBase.TextChangedEvent, new WC.TextChangedEventHandler(delegate { FilterZones(); Build(false); }));
-            cbZone.DropDownClosed += delegate { ClearZoneFilter(); };
-            foreach (WC.ComboBox cb in new[] { cbZone, cbSrc, cbTz })
+            cbZone.TextChanged += delegate { Build(false); };
+            foreach (WC.ComboBox cb in new[] { cbSrc, cbTz })
             {
                 WC.ComboBox box = cb;
                 box.PreviewKeyDown += (sender, args) => { if (args.Key == WI.Key.Enter || args.Key == WI.Key.Return) { PickHighlighted(box); args.Handled = true; } };
@@ -418,7 +413,7 @@ namespace RevitCoordinatesKit
                 {
                     error = "Pick or type the UTM zone of the project.";   // not an error yet, just nothing chosen
                 }
-                else if (!ParseZone(cbZone.Text, out zone, out north))
+                else if (!ZoneBox.Parse(cbZone.Text, out zone, out north))
                 {
                     error = "Not a UTM zone. Type 1-60 with N or S, e.g. 37N or UTM84-38N.";
                     SetError(zoneMsg, error);
@@ -472,18 +467,6 @@ namespace RevitCoordinatesKit
 
         static string Short(string label) { int i = label.IndexOf("   ("); return i > 0 ? label.Substring(0, i) : label; }
 
-        static bool ParseZone(string text, out int zone, out bool north)
-        {
-            zone = 0; north = true;
-            if (string.IsNullOrWhiteSpace(text)) return false;
-            string t = text.Trim().ToUpperInvariant().Replace(" ", "");
-            Match m = Regex.Match(t, @"^(?:UTM(?:84|WGS84)?[-_]?|ZONE)?(\d{1,2})([NS])?$");
-            if (!m.Success) return false;
-            zone = int.Parse(m.Groups[1].Value);
-            north = m.Groups[2].Value != "S";
-            return zone >= 1 && zone <= 60;
-        }
-
         static bool ParseTz(string text, out double tz)
         {
             tz = 0;
@@ -493,63 +476,13 @@ namespace RevitCoordinatesKit
             return tz >= -12 && tz <= 14;
         }
 
-        // ---------- zone list filtering ----------
-
-        bool filtering;
-
-        // The zone part of what was typed: "UTM84-37N" -> "37N", "utm 37" -> "37", "zone 3" -> "3"
-        static string ZoneKeyOf(string text)
-        {
-            string t = (text ?? "").Trim().ToUpperInvariant().Replace(" ", "");
-            return Regex.Replace(t, @"^(?:UTM(?:84|WGS84)?[-_]?|ZONE)", "");
-        }
-
-        // Shows only the zones that start with what was typed (after "UTM84-"), and opens the list while typing.
-        // Typing "37" shows UTM84-37N and UTM84-37S; "3" shows zones 3 and 30-39.
-        void FilterZones()
-        {
-            if (filtering) return;
-            filtering = true;
-            try
-            {
-                string text = cbZone.Text ?? "";
-                WC.TextBox tb = cbZone.Template == null ? null : cbZone.Template.FindName("PART_EditableTextBox", cbZone) as WC.TextBox;
-                int caret = tb != null ? tb.CaretIndex : text.Length;
-                string key = ZoneKeyOf(text);
-                bool exact = cbZone.SelectedItem is string && string.Equals((string)cbZone.SelectedItem, text, StringComparison.OrdinalIgnoreCase);
-                // Text that is exactly a list item came from picking one (arrow keys or a click): keep the list as it is
-                if (exact) return;
-                if (key.Length == 0) cbZone.Items.Filter = null;
-                else cbZone.Items.Filter = o => ((string)o).Substring(6).StartsWith(key, StringComparison.OrdinalIgnoreCase);
-                if (cbZone.Text != text) cbZone.Text = text;   // filtering can clear the text of an editable box
-                bool any = cbZone.Items.Cast<object>().Any();
-                if (cbZone.IsKeyboardFocusWithin && key.Length > 0) cbZone.IsDropDownOpen = any;
-                if (tb != null) { tb.SelectionLength = 0; tb.CaretIndex = Math.Min(caret, text.Length); }
-            }
-            finally { filtering = false; }
-        }
-
-        void ClearZoneFilter()
-        {
-            if (filtering || cbZone.Items.Filter == null) return;
-            filtering = true;
-            try
-            {
-                string text = cbZone.Text ?? "";
-                cbZone.Items.Filter = null;
-                if (cbZone.Text != text) cbZone.Text = text;
-            }
-            finally { filtering = false; }
-        }
-
         // Enter in a list: take the highlighted item (or the first match when nothing is highlighted) and close the list
         void PickHighlighted(WC.ComboBox cb)
         {
             if (cb.IsDropDownOpen)
             {
                 List<object> shown = cb.Items.Cast<object>().ToList();
-                if ((cb.SelectedItem == null || !shown.Contains(cb.SelectedItem)) && shown.Count > 0 &&
-                    !(cb == cbZone && ZoneKeyOf(cb.Text).Length == 0))
+                if ((cb.SelectedItem == null || !shown.Contains(cb.SelectedItem)) && shown.Count > 0)
                     cb.SelectedItem = shown[0];
                 cb.IsDropDownOpen = false;
             }

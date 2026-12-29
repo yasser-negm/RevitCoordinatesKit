@@ -399,9 +399,13 @@ namespace RevitCoordinatesKit
             cbSrc.IsEnabled = !zoneMode && sources.Count > 0;
             cbTz.IsEnabled = zoneMode && setSite;
             tzLabel.Opacity = cbTz.IsEnabled ? 1 : 0.5;
-            chkSite.Content = zoneMode
-                ? "Also set latitude / longitude (calculated from the model's coordinates) and time zone"
-                : "Also copy latitude / longitude and time zone from that model";
+            // A TextBlock, not a plain string, so a long label wraps instead of being cut off
+            chkSite.Content = new WC.TextBlock
+            {
+                TextWrapping = SW.TextWrapping.Wrap,
+                Text = zoneMode ? "Also set latitude / longitude (from the model's coordinates) and time zone"
+                                : "Also copy latitude / longitude and time zone from that model"
+            };
 
             DatumChoice c = new DatumChoice { FromZone = zoneMode, SetSite = setSite };
             string error = null;
@@ -429,7 +433,14 @@ namespace RevitCoordinatesKit
                     {
                         double tz;
                         if (!ParseTz(cbTz.Text, out tz)) { error = "Time zone must be a number of hours between -12 and +14."; SetError(tzMsg, error); }
-                        else c.Tz = tz;
+                        else
+                        {
+                            c.Tz = tz;
+                            // A hint, not an error: time zones follow borders, but a big gap usually means a leftover default
+                            double solar = Math.Round(lon * 180 / Math.PI / 15);
+                            if (Math.Abs(tz - solar) > 2)
+                                tzMsg.Text = "Check: longitude " + Geo.Deg(lon) + " is usually around UTC" + Geo.TzText(solar) + ".";
+                        }
                     }
                 }
             }

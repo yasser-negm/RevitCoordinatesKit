@@ -21,6 +21,7 @@ using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using SW = System.Windows;
 using WC = System.Windows.Controls;
+using WI = System.Windows.Input;
 using WM = System.Windows.Media;
 
 namespace RevitCoordinatesKit
@@ -306,6 +307,7 @@ namespace RevitCoordinatesKit
             for (int z = 1; z <= 60; z++) cbZone.Items.Add("UTM84-" + z + "N");
             for (int z = 1; z <= 60; z++) cbZone.Items.Add("UTM84-" + z + "S");
             SetupCombo(cbZone);
+            cbZone.IsTextSearchEnabled = false;   // the list is filtered as you type instead (see FilterZones)
             cbZone.Text = defaultSite ? "" : "UTM84-" + suggest + (north ? "N" : "S");
             zoneMsg.Text = defaultSite ? "Type or pick your project's zone, e.g. 37N, 31N, UTM84-18S."
                                        : "Type or pick, e.g. 37N or 18S.  Suggested from the model's latitude/longitude.";
@@ -354,7 +356,8 @@ namespace RevitCoordinatesKit
             WC.StackPanel buttons = new WC.StackPanel { Orientation = WC.Orientation.Horizontal };
             WC.DockPanel.SetDock(buttons, WC.Dock.Right);
             WC.Button cancel = Ui.Button("Cancel", false); cancel.IsCancel = true;
-            okButton = Ui.Button(hasCrs ? "Change datum" : "Set datum", true); okButton.IsDefault = true;
+            // Not the default button: Enter never runs the change (in a list it picks the highlighted item)
+            okButton = Ui.Button(hasCrs ? "Change datum" : "Set datum", true);
             okButton.Margin = new SW.Thickness(8, 0, 0, 0);
             okButton.Click += delegate { if (Build(true)) { DialogResult = true; } };
             buttons.Children.Add(cancel); buttons.Children.Add(okButton);
@@ -374,7 +377,13 @@ namespace RevitCoordinatesKit
             cbZone.SelectionChanged += delegate { Dispatcher.BeginInvoke(new Action(() => Build(false))); };
             cbSrc.SelectionChanged += delegate { Dispatcher.BeginInvoke(new Action(() => Build(false))); };
             cbTz.SelectionChanged += delegate { Dispatcher.BeginInvoke(new Action(() => Build(false))); };
-            cbZone.AddHandler(WC.Primitives.TextBoxBase.TextChangedEvent, new WC.TextChangedEventHandler(delegate { Build(false); }));
+            cbZone.AddHandler(WC.Primitives.TextBoxBase.TextChangedEvent, new WC.TextChangedEventHandler(delegate { FilterZones(); Build(false); }));
+            cbZone.DropDownClosed += delegate { ClearZoneFilter(); };
+            foreach (WC.ComboBox cb in new[] { cbZone, cbSrc, cbTz })
+            {
+                WC.ComboBox box = cb;
+                box.PreviewKeyDown += (sender, args) => { if (args.Key == WI.Key.Enter || args.Key == WI.Key.Return) { PickHighlighted(box); args.Handled = true; } };
+            }
             cbSrc.AddHandler(WC.Primitives.TextBoxBase.TextChangedEvent, new WC.TextChangedEventHandler(delegate { Build(false); }));
             cbTz.AddHandler(WC.Primitives.TextBoxBase.TextChangedEvent, new WC.TextChangedEventHandler(delegate { Build(false); }));
             Loaded += delegate { Build(false); };
@@ -471,6 +480,69 @@ namespace RevitCoordinatesKit
             string t = text.Trim().Replace("UTC", "").Replace("GMT", "").Replace(" ", "").Replace(",", ".");
             if (!double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out tz)) return false;
             return tz >= -12 && tz <= 14;
+        }
+
+        // ---------- zone list filtering ----------
+
+        bool filtering;
+
+        // The zone part of what was typed: "UTM84-37N" -> "37N", "utm 37" -> "37", "zone 3" -> "3"
+        static string ZoneKeyOf(string text)
+        {
+            string t = (text ?? "").Trim().ToUpperInvariant().Replace(" ", "");
+            return Regex.Replace(t, @"^(?:UTM(?:84|WGS84)?[-_]?|ZONE)", "");
+        }
+
+        // Shows only the zones that start with what was typed (after "UTM84-"), and opens the list while typing.
+        // Typing "37" shows UTM84-37N and UTM84-37S; "3" shows zones 3 and 30-39.
+        void FilterZones()
+        {
+            if (filtering) return;
+            filtering = true;
+            try
+            {
+                string text = cbZone.Text ?? "";
+                WC.TextBox tb = cbZone.Template == null ? null : cbZone.Template.FindName("PART_EditableTextBox", cbZone) as WC.TextBox;
+                int caret = tb != null ? tb.CaretIndex : text.Length;
+                string key = ZoneKeyOf(text);
+                bool exact = cbZone.SelectedItem is string && string.Equals((string)cbZone.SelectedItem, text, StringComparison.OrdinalIgnoreCase);
+                // Text that is exactly a list item came from picking one (arrow keys or a click): keep the list as it is
+                if (exact) return;
+                if (key.Length == 0) cbZone.Items.Filter = null;
+                else cbZone.Items.Filter = o => ((string)o).Substring(6).StartsWith(key, StringComparison.OrdinalIgnoreCase);
+                if (cbZone.Text != text) cbZone.Text = text;   // filtering can clear the text of an editable box
+                bool any = cbZone.Items.Cast<object>().Any();
+                if (cbZone.IsKeyboardFocusWithin && key.Length > 0) cbZone.IsDropDownOpen = any;
+                if (tb != null) { tb.SelectionLength = 0; tb.CaretIndex = Math.Min(caret, text.Length); }
+            }
+            finally { filtering = false; }
+        }
+
+        void ClearZoneFilter()
+        {
+            if (filtering || cbZone.Items.Filter == null) return;
+            filtering = true;
+            try
+            {
+                string text = cbZone.Text ?? "";
+                cbZone.Items.Filter = null;
+                if (cbZone.Text != text) cbZone.Text = text;
+            }
+            finally { filtering = false; }
+        }
+
+        // Enter in a list: take the highlighted item (or the first match when nothing is highlighted) and close the list
+        void PickHighlighted(WC.ComboBox cb)
+        {
+            if (cb.IsDropDownOpen)
+            {
+                List<object> shown = cb.Items.Cast<object>().ToList();
+                if ((cb.SelectedItem == null || !shown.Contains(cb.SelectedItem)) && shown.Count > 0 &&
+                    !(cb == cbZone && ZoneKeyOf(cb.Text).Length == 0))
+                    cb.SelectedItem = shown[0];
+                cb.IsDropDownOpen = false;
+            }
+            Build(false);
         }
 
         // ---------- small UI helpers ----------

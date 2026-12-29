@@ -21,7 +21,6 @@ using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using SW = System.Windows;
 using WC = System.Windows.Controls;
-using WI = System.Windows.Input;
 using WM = System.Windows.Media;
 
 namespace RevitCoordinatesKit
@@ -251,8 +250,8 @@ namespace RevitCoordinatesKit
         readonly List<DatumSource> sources;
 
         readonly WC.RadioButton rbZone = new WC.RadioButton(), rbCopy = new WC.RadioButton();
-        readonly ZoneBox cbZone = new ZoneBox();
-        readonly WC.ComboBox cbSrc = new WC.ComboBox(), cbTz = new WC.ComboBox();
+        readonly PickBox cbZone = new PickBox(ZoneNames(), ZoneIndex), cbTz = new PickBox(TzNames(), TzIndex);
+        readonly WC.ComboBox cbSrc = new WC.ComboBox();
         readonly WC.CheckBox chkSite = new WC.CheckBox();
         readonly WC.TextBlock zoneMsg = new WC.TextBlock(), srcMsg = new WC.TextBlock(), tzMsg = new WC.TextBlock();
         readonly WC.TextBlock preview = new WC.TextBlock();
@@ -314,7 +313,8 @@ namespace RevitCoordinatesKit
             rbCopy.VerticalAlignment = SW.VerticalAlignment.Center;
             rbCopy.IsEnabled = sources.Count > 0;
             foreach (DatumSource s in sources) cbSrc.Items.Add(s);
-            SetupCombo(cbSrc);
+            cbSrc.Height = 30; cbSrc.Padding = new SW.Thickness(6, 4, 6, 4); cbSrc.MaxDropDownHeight = 260;
+            cbSrc.VerticalContentAlignment = SW.VerticalAlignment.Center;
             WC.TextSearch.SetTextPath(cbSrc, "Label");
             cbSrc.DisplayMemberPath = "Label";
             if (sources.Count > 0) cbSrc.SelectedIndex = 0;
@@ -331,8 +331,6 @@ namespace RevitCoordinatesKit
             chkSite.Margin = new SW.Thickness(0, 0, 0, 10);
             loc.Children.Add(chkSite);
             WC.Grid tzGrid = Ui.FormGrid(170);
-            for (double v = -12; v <= 14; v += 0.5) cbTz.Items.Add(Geo.TzText(v));
-            SetupCombo(cbTz);
             cbTz.Width = 110; cbTz.HorizontalAlignment = SW.HorizontalAlignment.Left;
             cbTz.Text = Geo.TzText(defaultSite ? TimeZoneInfo.Local.BaseUtcOffset.TotalHours : tz);
             tzLabel.Text = "Time zone (UTC)"; tzLabel.VerticalAlignment = SW.VerticalAlignment.Center;
@@ -374,17 +372,8 @@ namespace RevitCoordinatesKit
             rbZone.Checked += upd; rbCopy.Checked += upd;
             chkSite.Checked += upd; chkSite.Unchecked += upd;
             cbSrc.SelectionChanged += delegate { Dispatcher.BeginInvoke(new Action(() => Build(false))); };
-            cbTz.SelectionChanged += delegate { Dispatcher.BeginInvoke(new Action(() => Build(false))); };
             cbZone.TextChanged += delegate { Build(false); };
-            foreach (WC.ComboBox cb in new[] { cbSrc, cbTz })
-            {
-                WC.ComboBox box = cb;
-                box.PreviewKeyDown += (sender, args) => { if (args.Key == WI.Key.Enter || args.Key == WI.Key.Return) { PickHighlighted(box); args.Handled = true; } };
-            }
-            // These two also fire while the window is being laid out for the first time. Changing texts at that moment
-            // leaves rows with the wrong height and cuts text off, so the update waits until the layout is done.
-            cbSrc.AddHandler(WC.Primitives.TextBoxBase.TextChangedEvent, new WC.TextChangedEventHandler(delegate { Dispatcher.BeginInvoke(new Action(() => Build(false))); }));
-            cbTz.AddHandler(WC.Primitives.TextBoxBase.TextChangedEvent, new WC.TextChangedEventHandler(delegate { Dispatcher.BeginInvoke(new Action(() => Build(false))); }));
+            cbTz.TextChanged += delegate { Build(false); };
             Build(false);   // all texts are in place before the first layout
         }
 
@@ -396,8 +385,8 @@ namespace RevitCoordinatesKit
             bool setSite = chkSite.IsChecked == true;
             cbZone.IsEnabled = zoneMode;
             cbSrc.IsEnabled = !zoneMode && sources.Count > 0;
-            siteLabel.Text = zoneMode ? "Also set latitude / longitude (from the model's coordinates) and time zone"
-                                      : "Also copy latitude / longitude and time zone from that model";
+            siteLabel.Text = zoneMode ? "Also update the project's Location in Revit: latitude, longitude and time zone"
+                                      : "Also copy that model's Location: latitude, longitude and time zone";
 
             DatumChoice c = new DatumChoice { FromZone = zoneMode, SetSite = setSite };
             string error = null;
@@ -411,7 +400,7 @@ namespace RevitCoordinatesKit
                 {
                     error = "Pick or type the UTM zone of the project.";   // not an error yet, just nothing chosen
                 }
-                else if (!ZoneBox.Parse(cbZone.Text, out zone, out north))
+                else if (!ParseZone(cbZone.Text, out zone, out north))
                 {
                     error = "Not a UTM zone. Type 1-60 with N or S, e.g. 37N or UTM84-38N.";
                     SetError(zoneMsg, error);
@@ -433,7 +422,8 @@ namespace RevitCoordinatesKit
                             // A hint, not an error: time zones follow borders, but a big gap usually means a leftover default
                             double solar = Math.Round(lon * 180 / Math.PI / 15);
                             if (Math.Abs(tz - solar) > 2)
-                                tzMsg.Text = "Check: longitude " + Geo.Deg(lon) + " is usually around UTC" + Geo.TzText(solar) + ".";
+                                tzMsg.Text = "Is this right? This location (longitude " + (lon * 180 / Math.PI).ToString("0.0", CultureInfo.InvariantCulture) +
+                                             ") is usually near UTC" + Geo.TzText(solar) + ".";
                         }
                     }
                 }
@@ -441,8 +431,6 @@ namespace RevitCoordinatesKit
             else
             {
                 DatumSource s = cbSrc.SelectedItem as DatumSource;
-                if (s == null)
-                    s = sources.FirstOrDefault(x => string.Equals(x.Label, cbSrc.Text, StringComparison.OrdinalIgnoreCase));
                 if (s == null) { error = "Pick a model from the list."; SetError(srcMsg, error); }
                 else { c.Source = s; c.Lat = s.Lat; c.Lon = s.Lon; c.Tz = s.Tz; }
             }
@@ -472,6 +460,43 @@ namespace RevitCoordinatesKit
 
         static string Short(string label) { int i = label.IndexOf("   ("); return i > 0 ? label.Substring(0, i) : label; }
 
+        // 1N, 1S, 2N, 2S ... so north and south of a zone are next to each other
+        static IEnumerable<string> ZoneNames()
+        {
+            for (int z = 1; z <= 60; z++) { yield return "UTM84-" + z + "N"; yield return "UTM84-" + z + "S"; }
+        }
+
+        static int ZoneIndex(string text)
+        {
+            int zone; bool north;
+            return ParseZone(text, out zone, out north) ? (zone - 1) * 2 + (north ? 0 : 1) : -1;
+        }
+
+        // "37", "37n", "utm 37S", "zone 37" or "UTM84-37N". No letter means north.
+        static bool ParseZone(string text, out int zone, out bool north)
+        {
+            zone = 0; north = true;
+            if (string.IsNullOrWhiteSpace(text)) return false;
+            string t = text.Trim().ToUpperInvariant().Replace(" ", "");
+            Match m = Regex.Match(t, @"^(?:UTM(?:84|WGS84)?[-_]?|ZONE)?(\d{1,2})([NS])?$");
+            if (!m.Success) return false;
+            zone = int.Parse(m.Groups[1].Value);
+            north = m.Groups[2].Value != "S";
+            return zone >= 1 && zone <= 60;
+        }
+
+        // -12, -11.5 ... +14
+        static IEnumerable<string> TzNames() { for (double v = -12; v <= 14; v += 0.5) yield return Geo.TzText(v); }
+
+        // Other values, such as +5.75, are fine to type but aren't in the list
+        static int TzIndex(string text)
+        {
+            double tz;
+            if (!ParseTz(text, out tz)) return -1;
+            double i = (tz + 12) * 2;
+            return i == Math.Floor(i) ? (int)i : -1;
+        }
+
         static bool ParseTz(string text, out double tz)
         {
             tz = 0;
@@ -479,32 +504,6 @@ namespace RevitCoordinatesKit
             string t = text.Trim().Replace("UTC", "").Replace("GMT", "").Replace(" ", "").Replace(",", ".");
             if (!double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out tz)) return false;
             return tz >= -12 && tz <= 14;
-        }
-
-        // Enter in a list: take the highlighted item (or the first match when nothing is highlighted) and close the list
-        void PickHighlighted(WC.ComboBox cb)
-        {
-            if (cb.IsDropDownOpen)
-            {
-                List<object> shown = cb.Items.Cast<object>().ToList();
-                if ((cb.SelectedItem == null || !shown.Contains(cb.SelectedItem)) && shown.Count > 0)
-                    cb.SelectedItem = shown[0];
-                cb.IsDropDownOpen = false;
-            }
-            Build(false);
-        }
-
-        // ---------- small UI helpers ----------
-
-        static void SetupCombo(WC.ComboBox cb)
-        {
-            cb.IsEditable = true;
-            cb.IsTextSearchEnabled = true;
-            cb.StaysOpenOnEdit = true;
-            cb.Height = 30;
-            cb.Padding = new SW.Thickness(6, 4, 6, 4);
-            cb.VerticalContentAlignment = SW.VerticalAlignment.Center;
-            cb.MaxDropDownHeight = 260;
         }
 
         static WC.TextBlock Hint(WC.TextBlock t)

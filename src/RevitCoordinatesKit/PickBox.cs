@@ -1,12 +1,12 @@
-// Revit Coordinates Kit - the UTM zone box in Set Datum: type a zone, or pick one from the list.
+// Revit Coordinates Kit - the box for the UTM zone and the time zone in Set Datum: type a value, or pick one from the list.
 //
-// The full list always stays. While you type, it scrolls to the zone you mean and highlights it ("37" is 37N, "37S" is
-// south), and your text is left alone. Enter, Tab or a click fills in the full name, e.g. UTM84-37N.
+// The full list always stays. While you type, it scrolls to the item you mean and highlights it ("37" is UTM84-37N,
+// "3" is +3), and your text is left alone. Enter, Tab or a click fills in the full name of the highlighted item.
 //
 // This is a text box with its own list because WPF's editable ComboBox rewrites the text whenever its selection changes.
 // The keyboard focus stays in the text box all the time; the list only shows the highlight and takes clicks.
 using System;
-using System.Text.RegularExpressions;
+using System.Collections.Generic;
 using SW = System.Windows;
 using WC = System.Windows.Controls;
 using WD = System.Windows.Data;
@@ -15,7 +15,7 @@ using WM = System.Windows.Media;
 
 namespace RevitCoordinatesKit
 {
-    class ZoneBox : WC.Border
+    class PickBox : WC.Border
     {
         // The text changed, by typing or by picking
         public event Action TextChanged;
@@ -23,20 +23,22 @@ namespace RevitCoordinatesKit
         readonly WC.TextBox box = new WC.TextBox();
         readonly WC.ListBox list = new WC.ListBox();
         readonly WC.Primitives.Popup popup = new WC.Primitives.Popup();
+        readonly Func<string, int> match;
         bool filling;       // the text is being set from code, not typed
         SW.Window window;
 
         static readonly WM.Brush NormalLine = new WM.SolidColorBrush(WM.Color.FromRgb(172, 172, 172));
 
-        public ZoneBox()
+        // match: the list position of the item that a text means, or -1
+        public PickBox(IEnumerable<string> items, Func<string, int> match)
         {
+            this.match = match;
             Height = 30;
             Background = WM.Brushes.White;
             BorderBrush = NormalLine;
             BorderThickness = new SW.Thickness(1);
 
-            // 1N, 1S, 2N, 2S ... so north and south of a zone are next to each other (IndexOf relies on this order)
-            for (int z = 1; z <= 60; z++) { list.Items.Add(ZoneName(z, true)); list.Items.Add(ZoneName(z, false)); }
+            foreach (string item in items) list.Items.Add(item);
             list.BorderThickness = new SW.Thickness(0);
             list.Focusable = false;
             list.ItemContainerStyle = ItemStyle();
@@ -50,7 +52,7 @@ namespace RevitCoordinatesKit
             box.PreviewKeyDown += OnKey;
             box.GotKeyboardFocus += delegate { BorderBrush = Ui.AccentBrush; box.SelectAll(); };
             box.LostKeyboardFocus += delegate { BorderBrush = NormalLine; Commit(); };
-            // The first click selects everything, so typing replaces the old zone; later clicks place the cursor as usual
+            // The first click selects everything, so typing replaces the old value; later clicks place the cursor as usual
             box.PreviewMouseLeftButtonDown += (s, e) => { if (!box.IsKeyboardFocusWithin) { box.Focus(); e.Handled = true; } };
 
             WC.Border arrow = new WC.Border { Width = 24, Background = WM.Brushes.Transparent };
@@ -101,28 +103,6 @@ namespace RevitCoordinatesKit
             set { Fill(value ?? ""); }
         }
 
-        // "37", "37n", "utm 37S", "zone 37" or "UTM84-37N". No letter means north.
-        public static bool Parse(string text, out int zone, out bool north)
-        {
-            zone = 0; north = true;
-            if (string.IsNullOrWhiteSpace(text)) return false;
-            string t = text.Trim().ToUpperInvariant().Replace(" ", "");
-            Match m = Regex.Match(t, @"^(?:UTM(?:84|WGS84)?[-_]?|ZONE)?(\d{1,2})([NS])?$");
-            if (!m.Success) return false;
-            zone = int.Parse(m.Groups[1].Value);
-            north = m.Groups[2].Value != "S";
-            return zone >= 1 && zone <= 60;
-        }
-
-        static string ZoneName(int zone, bool north) { return "UTM84-" + zone + (north ? "N" : "S"); }
-
-        // The list position of the zone in the text, or -1
-        int IndexOfText()
-        {
-            int zone; bool north;
-            return Parse(box.Text, out zone, out north) ? (zone - 1) * 2 + (north ? 0 : 1) : -1;
-        }
-
         void Fill(string text)
         {
             filling = true;
@@ -132,7 +112,7 @@ namespace RevitCoordinatesKit
 
         void OnText()
         {
-            list.SelectedIndex = IndexOfText();
+            list.SelectedIndex = match(box.Text);
             if (!filling && box.IsKeyboardFocusWithin)
             {
                 if (box.Text.Trim().Length > 0) Open(); else popup.IsOpen = false;
@@ -140,11 +120,11 @@ namespace RevitCoordinatesKit
             if (TextChanged != null) TextChanged();
         }
 
-        // Opens the list if needed and scrolls so the highlighted zone and its neighbours are visible
+        // Opens the list if needed and scrolls so the highlighted item and its neighbours are visible
         void Open()
         {
             list.Width = Math.Max(0, ActualWidth - 2);
-            list.SelectedIndex = IndexOfText();
+            list.SelectedIndex = match(box.Text);
             popup.IsOpen = true;
             if (list.SelectedIndex < 0) return;
             list.UpdateLayout();
@@ -152,11 +132,11 @@ namespace RevitCoordinatesKit
             if (sv != null) sv.ScrollToVerticalOffset(Math.Max(0, list.SelectedIndex - 2));   // the unit is items, not pixels
         }
 
-        // Fills in the full name of the highlighted zone and closes the list. Text that isn't a zone stays as typed.
+        // Fills in the full name of the highlighted item and closes the list. Text that matches nothing stays as typed.
         void Commit()
         {
             popup.IsOpen = false;
-            int i = IndexOfText();
+            int i = match(box.Text);
             if (i >= 0 && box.Text != (string)list.Items[i]) Fill((string)list.Items[i]);
         }
 
